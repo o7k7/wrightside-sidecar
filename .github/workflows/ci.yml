@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          bad=$(gofmt -l cmd detect proxy telemetry transport)
+          if [ -n "$bad" ]; then echo "$bad"; exit 1; fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # transport parsers — primary attack surface for malformed provider JSON
+      - run: go test -fuzz=FuzzExtractOpenAIToolCalls    -fuzztime=20s ./transport/...
+      - run: go test -fuzz=FuzzExtractOpenAIToolResults  -fuzztime=20s ./transport/...
+      - run: go test -fuzz=FuzzExtractAnthropicToolCalls -fuzztime=20s ./transport/...
+      - run: go test -fuzz=FuzzExtractAnthropicToolResults -fuzztime=20s ./transport/...
+
+      # detection core — arbitrary tool-arg values from agent traffic
+      - run: go test -fuzz=FuzzScanArgs         -fuzztime=20s ./detect/...
+      - run: go test -fuzz=FuzzCanonicalizeArgs -fuzztime=20s ./detect/...
+
+      # persist any corpus entries the fuzzer found as CI artifacts
+      - name: upload fuzz corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: |
+            transport/testdata/fuzz/
+            detect/testdata/fuzz/
+          if-no-files-found: ignore

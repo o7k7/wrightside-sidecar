@@ -1,0 +1,179 @@
+# wrightSide
+
+A transparent reverse proxy that enforces security policy on LLM API traffic — drop it between your AI agent and OpenAI or Anthropic with a single env var change, no code modifications required.
+
+```
+agent  →  OPENAI_BASE_URL=http://localhost:8888  →  wrightSide  →  api.openai.com
+```
+
+Runs synchronous, rule-based detection in the request/response path with an 8 ms budget, then forwards to the real provider unmodified regardless of the result (unless you opt into fail-closed per finding type). Zero third-party Go dependencies. Single static binary.
+
+---
+
+## What it detects (Tier 1)
+
+All checks run in-process — no network call, no data leaves your environment.
+
+| Finding | What triggers it | Env var to configure |
+|---|---|---|
+| `unauthorized_tool` | Tool call not in allowlist | `TOOL_ALLOWLIST` |
+| `shell_metacharacters` | `` ; & \| ` $ ( ) { } < > `` in any tool argument string | — |
+| `path_traversal` | `../`, `/etc/passwd`, `/etc/shadow` in arguments | — |
+| `suspicious_url` | URL in arguments whose host isn't on the domain allowlist | `ALLOWED_DOMAINS` |
+| `recursive_loop` | Same tool+args hash appears ≥ N times in the last 20 calls | `LOOP_THRESHOLD` |
+| `subagent_fanout_explosion` | Parent session spawns more than N child sessions | `MAX_FANOUT` |
+| `token_budget_exceeded` | Session's cumulative token usage crosses the budget | `TOKEN_BUDGET` |
+| `quarantined_tool` | Tool on the auto-quarantine list (control plane only) | — |
+| custom | User-defined regex matched against any argument string | `CUSTOM_ARG_PATTERNS` |
+
+By default every finding is logged and forwarded — the request is never blocked unless you opt in:
+
+```bash
+FAIL_CLOSED_TYPES=unauthorized_tool,path_traversal,shell_metacharacters
+```
+
+---
+
+## Quick start
+
+**Docker**
+
+```bash
+# Build the image locally
+make docker-build-sidecar
+
+docker run --rm \
+  -e UPSTREAM_URL=https://api.openai.com \
+  -e TOOL_ALLOWLIST=read_file,http_get \
+  -e FAIL_CLOSED_TYPES=unauthorized_tool \
+  -p 8888:8888 \
+  wrightside-sidecar:latest
+```
+
+**From source**
+
+```bash
+git clone https://github.com/o7k7/wrightside-sidecar
+cd sidecar
+make build
+UPSTREAM_URL=https://api.openai.com ./bin/sidecar
+```
+
+**Point your agent at it**
+
+```python
+# OpenAI Python SDK
+from openai import OpenAI
+client = OpenAI(base_url="http://localhost:8888/v1", api_key="your-key")
+
+# Anthropic Python SDK
+import anthropic
+client = anthropic.Anthropic(base_url="http://localhost:8888", api_key="your-key")
+```
+
+That's it. No code changes to your agent. Every provider that speaks OpenAI or Anthropic wire format works.
+
+---
+
+## Configuration
+
+All policy is configured via environment variables. A control plane (proprietary, see below) can override these per tenant at runtime.
+
+```bash
+# Optional — both have defaults shown
+UPSTREAM_URL=https://api.openai.com      # or https://api.anthropic.com (default: https://api.openai.com)
+SIDECAR_ADDR=:8888                        # listen address (default: :8888)
+
+# Tool allowlist
+TOOL_ALLOWLIST=read_file,http_get         # comma-separated; empty = unrestricted
+ALLOWED_DOMAINS=api.example.com           # comma-separated; empty = flag raw IPs only
+
+# Per-role grants  (supervisor may read+post; worker may only read)
+AGENT_ROLE_GRANTS=supervisor:read_file,http_post;worker:read_file
+
+# Cost / loop limits  (0 = disabled)
+TOKEN_BUDGET=100000
+LOOP_THRESHOLD=4
+MAX_FANOUT=10
+
+# Custom argument patterns  (type:severity:regex, semicolon-separated)
+CUSTOM_ARG_PATTERNS=ssn_leak:high:\d{3}-\d{2}-\d{4};api_key:critical:sk-[a-zA-Z0-9]{20,}
+
+# Blocking  (fail-open by default; list finding types to make fail-closed)
+FAIL_CLOSED_TYPES=unauthorized_tool,path_traversal,shell_metacharacters
+
+# Injection stripping  (rewrites matching tool-result content before forwarding)
+STRIP_INJECTION=false
+
+# Telemetry  (optional; ships findings to a control plane)
+CONTROLPLANE_URL=
+CONTROLPLANE_API_KEY=
+```
+
+### Request headers (set by your agent framework)
+
+| Header | Purpose |
+|---|---|
+| `X-WrightSide-Session` | Groups requests into one conversation for loop/budget tracking |
+| `X-WrightSide-Parent-Session` | Marks a sub-agent session; enables fan-out tracking |
+| `X-WrightSide-Agent-Role` | Declares the agent's role for per-role tool grant checks |
+
+---
+
+## How it works
+
+```
+                    ┌─────────────────────────────────────────┐
+                    │               wrightSide                │
+                    │                                         │
+request ──────────► │  Detect()  ──► policy checks ─► block? │──► upstream
+                    │   (8ms)                                 │
+                    │                                         │
+response ◄────────  │  Inspect() ◄── policy checks ◄─ block? │◄── upstream
+(non-streaming)     │   (8ms)                                 │
+                    │                                         │
+streaming response  │  tap ──► CostSink (async)              │◄── upstream
+                    │          ↳ token accounting             │
+                    └─────────────────────────────────────────┘
+```
+
+Three extension points, all implemented by `detect.ProxyDetector`:
+
+1. **Request path** (`Detect`) — runs before forwarding, bounded by 8 ms. Sees tool calls echoed back as conversation history. This is inherently forensic for already-executed calls; it prevents the *next* call when a session is over budget or looping.
+
+2. **Response path, non-streaming** (`Inspect`) — the one place a tool call can be inspected *before* the agent executes it. Scoped to pure-function checks (allowlist, arg scanning, quarantine) that are safe to run twice.
+
+3. **Streaming responses** — tapped asynchronously via a sliding 256 KB window, never blocking delivery. Token usage is parsed from the tail and credited to the session.
+
+---
+
+## Tier 1 vs Tier 2 detection
+
+This repo contains **Tier 1** only — the commodity checks every deployment needs out of the box: allowlist enforcement, argument scanning, token/loop/fan-out budgets. These are name- and policy-based, safe to publish because they carry no proprietary signature logic.
+
+**Tier 2** — behavioral detection (indirect prompt injection, privilege escalation, chained data-exfiltration, suspicious tool sequencing) — is a closed-source plugin that implements the `Tier2Detector` interface defined in [`detect/tier2.go`](detect/tier2.go). The open-source build passes `nil` here; a private Pro build wires in the real implementation. Detection stays in-process (not a network call to a control plane) because it must share the 8 ms budget and must fail open on timeout.
+
+---
+
+## How it compares
+
+**The gap wrightSide fills:** a compiled, zero-dependency transparent proxy that inspects tool call arguments at the structured JSON level, with in-process detection and no data egress, and that works for any agent regardless of language or framework.
+
+---
+
+## Building
+
+```bash
+make build          # ./bin/sidecar
+make test           # go test ./...
+make lint           # gofmt + go vet
+make docker-build-sidecar
+```
+
+Requires Go 1.26+. No other dependencies.
+
+---
+
+## License
+
+Apache 2.0 — Copyright 2026 Orhun Kupeli. See [LICENSE](LICENSE).
