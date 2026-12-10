@@ -13,6 +13,8 @@ const (
 	CtxSession       ctxKey = iota // X-WrightSide-Session
 	CtxParentSession               // X-WrightSide-Parent-Session
 	CtxRole                        // X-WrightSide-Agent-Role
+
+	ctxStreamRequested // request body asked for "stream": true
 )
 
 // Detector performs synchronous, rule-based checks on an outgoing request.
@@ -36,20 +38,21 @@ type Detector interface {
 	Detect(ctx context.Context, req *http.Request, body []byte) (blocked bool, rewritten []byte, err error)
 }
 
-// ResponseDetector performs synchronous, rule-based checks on a
-// non-streaming response body before it's delivered to the agent — the one
-// place a tool call can be inspected before the agent has had any chance
-// to execute it. Detector above only ever sees a tool call after the agent
-// already ran it (echoed back as history on a later request); this runs
-// one step earlier, against the model's response to the *current* request.
+// ResponseDetector performs synchronous, rule-based checks on a response
+// body before it's delivered to the agent — the one place a tool call can
+// be inspected before the agent has had any chance to execute it. Detector
+// above only ever sees a tool call after the agent already ran it (echoed
+// back as history on a later request); this runs one step earlier, against
+// the model's response to the *current* request.
 //
-// Only called for non-streaming responses. A streaming response is already
-// being delivered to the client incrementally by the time any tool_calls
-// are fully known, so buffering it here to inspect would mean holding back
-// tokens already promised to the client — the same trade-off Detect makes
-// on the request side, mirrored here. Implementations must be cheap for
-// the same reason: bounded by Config.DetectionTimeout, same
-// fail-open-on-timeout guarantee as the request path.
+// body is always shaped like a non-streaming response. For a streaming
+// response, toolCallGate (gate.go) holds back the tool-call events, and
+// once the stream ends calls Inspect with those tool calls assembled into
+// that shape (see transport.StreamAssembler); text already streamed is not
+// part of it. A rewritten result is only applied to non-streaming
+// responses. Implementations must be cheap: bounded by
+// Config.DetectionTimeout, same fail-open-on-timeout guarantee as the
+// request path.
 type ResponseDetector interface {
 	Inspect(ctx context.Context, req *http.Request, body []byte) (blocked bool, rewritten []byte, err error)
 }

@@ -132,7 +132,9 @@ request ──────────► │  Detect()  ──► policy checks
 response ◄────────  │  Inspect() ◄── policy checks ◄─ block? │◄── upstream
 (non-streaming)     │   (8ms)                                 │
                     │                                         │
-streaming response  │  tap ──► CostSink (async)              │◄── upstream
+streaming response  │  text events ──► straight through       │◄── upstream
+                    │  tool-call events ─► held ─► Inspect()  │
+                    │  tap ──► CostSink (async)               │
                     │          ↳ token accounting             │
                     └─────────────────────────────────────────┘
 ```
@@ -141,9 +143,11 @@ Three extension points, all implemented by `detect.ProxyDetector`:
 
 1. **Request path** (`Detect`) — runs before forwarding, bounded by 8 ms. Sees tool calls echoed back as conversation history. This is inherently forensic for already-executed calls; it prevents the *next* call when a session is over budget or looping.
 
-2. **Response path, non-streaming** (`Inspect`) — the one place a tool call can be inspected *before* the agent executes it. Scoped to pure-function checks (allowlist, arg scanning, quarantine) that are safe to run twice.
+2. **Response path** (`Inspect`) — the one place a tool call can be inspected *before* the agent executes it. Scoped to pure-function checks (allowlist, arg scanning, quarantine) that are safe to run twice. Non-streaming responses are checked whole.
 
-3. **Streaming responses** — tapped asynchronously via a sliding 256 KB window, never blocking delivery. Token usage is parsed from the tail and credited to the session.
+3. **Streaming responses** — text streams through with no added delay. Once a tool call starts, its events are held back until the stream ends, assembled, and run through the same `Inspect` (an agent can't execute a tool call before its arguments are complete, so this costs it nothing). A blocked call never reaches the agent: it gets an SSE error event instead, which the OpenAI and Anthropic SDKs raise as an API error. The stream is also tapped asynchronously (sliding 256 KB window) so token usage is credited to the session.
+
+Both response paths read OpenAI Chat Completions (`tool_calls` and legacy `function_call`), the OpenAI Responses API (client-side `*_call` items such as `function_call`, `local_shell_call`, `computer_call`, `custom_tool_call`), and Anthropic Messages (`tool_use`). The format is recognized from the response itself, so an OpenAI-compatible gateway in front of either provider works too. Tool calls the provider executes itself (web search, code interpreter, hosted MCP) are not checked: by the time they reach the sidecar they have already run.
 
 ---
 

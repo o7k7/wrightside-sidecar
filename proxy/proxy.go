@@ -12,6 +12,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httputil"
+
+	"github.com/o7k7/wrightside-sidecar/transport"
 )
 
 // New builds the sidecar's HTTP handler. detector, sink, and respDetector
@@ -28,9 +30,10 @@ func New(cfg Config, detector Detector, sink Sink, respDetector ResponseDetector
 		respDetector = noopResponseDetector{}
 	}
 
+	provider := transport.DetectProvider(cfg.Upstream.Host)
 	rp := &httputil.ReverseProxy{
 		Director:       newDirector(cfg),
-		ModifyResponse: newResponseModifier(cfg, respDetector, sink),
+		ModifyResponse: newResponseModifier(cfg, provider, respDetector, sink),
 		ErrorHandler:   newErrorHandler(),
 	}
 
@@ -56,6 +59,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// read the original values after the headers are gone.
 	r = stashWrightSideHeaders(r)
 	body := snapshotBody(r)
+	if requestsStream(body) {
+		r = r.WithContext(context.WithValue(r.Context(), ctxStreamRequested, true))
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.DetectionTimeout)
 	defer cancel()
@@ -106,17 +112,23 @@ func writeBlocked(w http.ResponseWriter, reason error) {
 // response.go) — from the agent's point of view the two should be
 // indistinguishable.
 func blockedBody(reason error) []byte {
-	msg := "request blocked by wrightSide policy"
-	if reason != nil {
-		msg = fmt.Sprintf("%s: %s", msg, reason.Error())
-	}
 	body, _ := json.Marshal(map[string]any{
 		"error": map[string]string{
-			"message": msg,
+			"message": blockMessage(reason),
 			"type":    "wrightside_policy_block",
 		},
 	})
 	return body
+}
+
+// blockMessage is the human-readable reason every kind of block carries:
+// the 403 bodies above and the in-stream error event (sseBlockEvent).
+func blockMessage(reason error) string {
+	msg := "request blocked by wrightSide policy"
+	if reason != nil {
+		msg = fmt.Sprintf("%s: %s", msg, reason.Error())
+	}
+	return msg
 }
 
 // snapshotBody reads the request body fully, restores r.Body so forwarding

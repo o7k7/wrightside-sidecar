@@ -59,6 +59,11 @@ jobs:
       - run: go test -fuzz=FuzzScanArgs         -fuzztime=20s ./detect/...
       - run: go test -fuzz=FuzzCanonicalizeArgs -fuzztime=20s ./detect/...
 
+      # streaming tool-call gate — must never alter a stream it doesn't block
+      - run: go test -run '^$' -fuzz=FuzzGatePassthrough -fuzztime=20s ./proxy/...
+      - run: go test -run '^$' -fuzz=FuzzStreamAssembler -fuzztime=20s ./transport/...
+      - run: go test -run '^$' -fuzz=FuzzExtractResponseToolCalls -fuzztime=20s ./transport/...
+
       # persist any corpus entries the fuzzer found as CI artifacts
       - name: upload fuzz corpus
         if: always()
@@ -68,4 +73,5 @@ jobs:
           path: |
             transport/testdata/fuzz/
             detect/testdata/fuzz/
+            proxy/testdata/fuzz/
           if-no-files-found: ignore

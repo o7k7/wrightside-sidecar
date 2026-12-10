@@ -113,3 +113,16 @@ func hasType(findings []Finding, typ string) bool {
 	}
 	return false
 }
+
+// Arguments that aren't valid JSON (here a raw tab, which lenient agent
+// parsers accept) are still scanned, as raw text.
+func TestCheckToolAbuseStateless_InvalidJSONArgsStillScanned(t *testing.T) {
+	d := NewDetector()
+	tc := transport.ToolCall{
+		Name:      "read_file",
+		Arguments: json.RawMessage("{\"path\":\"../../etc/passwd\t\"}"),
+	}
+	if !hasType(d.CheckToolAbuseStateless(tc, DefaultPolicy()), "path_traversal") {
+		t.Fatal("expected path_traversal finding on invalid-JSON arguments")
+	}
+}

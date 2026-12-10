@@ -87,11 +87,33 @@ If your agent calls both OpenAI and Anthropic, run two sidecar instances
 
 ## 3. Streaming
 
-SSE streaming (`stream: true`) works unmodified — the sidecar taps the
-stream rather than buffering it, so your client sees tokens as soon as the
-upstream emits them. Tool-call inspection happens on request bodies (your
-agent's own message history already contains prior tool calls/results), so
-no response buffering is needed for the detections currently implemented.
+SSE streaming (`stream: true`) works unmodified — text tokens reach your
+client as soon as the upstream emits them. Tool calls are the exception:
+once the model starts a tool call, the sidecar holds back the rest of the
+stream until it ends, checks the complete tool calls against your policy,
+then releases them unchanged. An agent that runs tools after the response
+completes (the usual case) sees no delay, since a tool call can't run
+before its arguments are complete. A UI that renders tool arguments as
+they stream will see them appear all at once at the end instead.
+
+This covers Chat Completions, the Responses API and Anthropic Messages,
+streamed or not. While a long tool call is held, the sidecar sends an SSE
+comment line every 15 seconds so idle timeouts in load balancers and HTTP
+clients don't cut the connection; SSE parsers ignore comments. A tool call
+larger than 4 MiB is checked on what arrived (its name, so allowlists and
+quarantine still apply) and then released, rather than buffered without
+limit.
+
+If a streamed tool call is blocked (see section 6), the held events are
+dropped and the stream ends with an error event instead, so the tool call
+never reaches your agent. The official SDKs raise it like any API error:
+`openai.APIError` (OpenAI, Python and Node), `anthropic.APIStatusError`
+(Anthropic Python) or `anthropic.APIError` (Anthropic Node). The message
+contains `request blocked by wrightSide policy`.
+
+The sidecar always talks to your client uncompressed (it drops your
+`Accept-Encoding` and negotiates compression with the provider itself), so
+it can read every response it checks.
 
 ## 4. Headers WrightSide understands
 
@@ -177,6 +199,10 @@ it from the policy editor.
   upstream provider — your SDK will see this as an HTTP error, not a
   provider-shaped response. Check the response status/body if you've
   enabled any fail-closed types.
+- **A blocked tool call in a response** is never delivered to your agent.
+  Non-streaming: the response is replaced with a `403`. Streaming: the
+  status was already `200`, so the stream ends with an error event
+  instead (section 3). Either way your SDK raises an error.
 - **A dead upstream provider** (network failure, outage) is a genuine
   failure, not a detection decision — your client gets a `502 Bad Gateway`
   rather than a silently fabricated success.

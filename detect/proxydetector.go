@@ -123,8 +123,9 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 
 // Inspect implements proxy.ResponseDetector. See that interface's doc for
 // why this exists: it's the one place a tool call can be checked before
-// the agent has had any chance to execute it, restricted to non-streaming
-// responses by the proxy itself.
+// the agent has had any chance to execute it. The proxy calls it with a
+// non-streaming response's body, or with a streaming response's tool calls
+// assembled into that same shape (proxy/gate.go).
 //
 // Deliberately scoped to checks that are pure functions of (tc, policy) —
 // quarantine enforcement, allowlist, argument scanning. Two things are

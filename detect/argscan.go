@@ -72,7 +72,10 @@ func scanArgs(tc transport.ToolCall, policy Policy) []Finding {
 		return nil
 	}
 	if err := json.Unmarshal(tc.Arguments, &value); err != nil {
-		return nil
+		// Not valid JSON (a raw control character, a truncated stream):
+		// agents' lenient parsers may still run it, so scan its raw text
+		// rather than skip it.
+		value = string(tc.Arguments)
 	}
 
 	var findings []Finding
