@@ -30,11 +30,7 @@ func rewriteOpenAIToolResults(body []byte, rewrite func(string) (string, bool)) 
 		if !ok || msg["role"] != "tool" {
 			continue
 		}
-		content, ok := msg["content"].(string)
-		if !ok {
-			continue
-		}
-		if newContent, did := rewrite(content); did {
+		if newContent, did := rewriteContent(msg["content"], rewrite); did {
 			msg["content"] = newContent
 			changed = true
 		}
@@ -72,14 +68,7 @@ func rewriteAnthropicToolResults(body []byte, rewrite func(string) (string, bool
 			if !ok || block["type"] != "tool_result" {
 				continue
 			}
-			// content can be a plain string or an array of text blocks
-			// (see anthropicResultText); only the simple string form is
-			// rewritten in place here.
-			content, ok := block["content"].(string)
-			if !ok {
-				continue
-			}
-			if newContent, did := rewrite(content); did {
+			if newContent, did := rewriteContent(block["content"], rewrite); did {
 				block["content"] = newContent
 				changed = true
 			}
@@ -94,4 +83,33 @@ func rewriteAnthropicToolResults(body []byte, rewrite func(string) (string, bool
 		return body, false, err
 	}
 	return out, true, nil
+}
+
+// rewriteContent applies rewrite to a tool result's content in either of
+// the forms it comes in: a plain string, or a list of parts, where each
+// text part is rewritten on its own. It returns the new content and
+// whether anything changed.
+func rewriteContent(content any, rewrite func(string) (string, bool)) (any, bool) {
+	switch c := content.(type) {
+	case string:
+		return rewrite(c)
+	case []any:
+		changed := false
+		for _, p := range c {
+			part, ok := p.(map[string]any)
+			if !ok {
+				continue
+			}
+			text, ok := part["text"].(string)
+			if !ok {
+				continue
+			}
+			if newText, did := rewrite(text); did {
+				part["text"] = newText
+				changed = true
+			}
+		}
+		return c, changed
+	}
+	return content, false
 }

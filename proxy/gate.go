@@ -225,9 +225,11 @@ func (g *toolCallGate) overflow() {
 // blocked, replaces everything held with an error event. Reports whether
 // it blocked. A check over budget fails open, like every other check.
 func (g *toolCallGate) check() bool {
-	res, ok := inspectBounded(g.cfg, g.inspector, g.req, g.asm.ResponseBody())
+	body := g.asm.ResponseBody()
+	res, ok := inspectBounded(g.cfg, g.inspector, g.req, body)
 	if !ok {
 		log.Printf("streamed tool-call detection skipped (budget exceeded): %s %s", g.req.Method, g.req.URL.Path)
+		notifySkipped(g.inspector, g.req, "streamed response", len(body))
 		return false
 	}
 	if res.err != nil {

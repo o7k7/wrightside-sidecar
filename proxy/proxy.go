@@ -92,6 +92,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case <-ctx.Done():
 		log.Printf("detection skipped (budget exceeded): %s %s", r.Method, r.URL.Path)
+		notifySkipped(h.detector, r, "request", len(body))
 	}
 
 	h.proxy.ServeHTTP(w, r)

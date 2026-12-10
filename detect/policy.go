@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -91,22 +92,42 @@ func (p Policy) IsURLSuspicious(raw string) bool {
 	return isRawIP(host)
 }
 
+// isRawIP reports whether host is an IP address rather than a name, in any
+// of the spellings an HTTP client accepts: dotted IPv4, IPv6, and the
+// forms where the address (or its last part) is written as one number, in
+// decimal or hex ("2130706433", "0x7f.1" — both 127.0.0.1 to a client).
+// Those all have only numeric labels, which no registered domain name has.
 func isRawIP(host string) bool {
-	parts := strings.Split(host, ".")
-	if len(parts) != 4 {
+	if host == "" {
 		return false
 	}
-	for _, p := range parts {
-		if p == "" {
-			return false
-		}
-		for _, c := range p {
-			if c < '0' || c > '9' {
+	if strings.Contains(host, ":") {
+		_, err := netip.ParseAddr(host)
+		return err == nil
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) > 4 {
+		return false
+	}
+	// A short all-decimal form like "1.2.3" is left alone: it reads as a
+	// version number far more often than as an address. A single number,
+	// the full four parts, or any hex part is unambiguous.
+	hex := false
+	for _, l := range labels {
+		digits := l
+		if len(l) > 2 && (l[:2] == "0x" || l[:2] == "0X") {
+			digits = l[2:]
+			hex = true
+			if strings.Trim(digits, "0123456789abcdefABCDEF") != "" {
 				return false
 			}
+			continue
+		}
+		if digits == "" || strings.Trim(digits, "0123456789") != "" {
+			return false
 		}
 	}
-	return true
+	return hex || len(labels) == 1 || len(labels) == 4
 }
 
 // Defaults for the cost/loop thresholds when the corresponding env var is

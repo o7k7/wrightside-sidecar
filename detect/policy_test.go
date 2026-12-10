@@ -67,6 +67,15 @@ func TestIsRawIP(t *testing.T) {
 		{"", false},
 		{"1.2.3.abc", false},
 		{"1.2.3.", false},
+		// Other spellings an HTTP client resolves to an address.
+		{"::1", true},
+		{"2001:db8::1", true},
+		{"2130706433", true},
+		{"0x7f000001", true},
+		{"0x7f.1", true},
+		{"0x7g.1", false},
+		{"v1.2.3", false},
+		{"123.example.com", false},
 	}
 	for _, c := range cases {
 		if got := isRawIP(c.host); got != c.want {
@@ -134,5 +143,14 @@ func TestDefaultPolicy_NonZeroBudgets(t *testing.T) {
 	}
 	if p.MaxFanout <= 0 {
 		t.Error("DefaultPolicy MaxFanout should be positive")
+	}
+}
+
+func TestIsURLSuspicious_OtherIPSpellings(t *testing.T) {
+	p := Policy{}
+	for _, u := range []string{"http://[::1]/x", "http://2130706433/x", "http://0x7f.1/x", "http://[2001:db8::1]:8080/x"} {
+		if !p.IsURLSuspicious(u) {
+			t.Errorf("%s should be suspicious with no domain allowlist", u)
+		}
 	}
 }

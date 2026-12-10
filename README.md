@@ -24,6 +24,7 @@ All checks run in-process — no network call, no data leaves your environment.
 | `subagent_fanout_explosion` | Parent session spawns more than N child sessions | `MAX_FANOUT` |
 | `token_budget_exceeded` | Session's cumulative token usage crosses the budget | `TOKEN_BUDGET` |
 | `quarantined_tool` | Tool on the auto-quarantine list (control plane only) | — |
+| `detection_skipped` | A check ran out of its 8 ms budget, so that request or response went through unchecked | — |
 | custom | User-defined regex matched against any argument string | `CUSTOM_ARG_PATTERNS` |
 
 By default every finding is logged and forwarded — the request is never blocked unless you opt in:
@@ -141,7 +142,7 @@ streaming response  │  text events ──► straight through       │◄─�
 
 Three extension points, all implemented by `detect.ProxyDetector`:
 
-1. **Request path** (`Detect`) — runs before forwarding, bounded by 8 ms. Sees tool calls echoed back as conversation history. This is inherently forensic for already-executed calls; it prevents the *next* call when a session is over budget or looping.
+1. **Request path** (`Detect`) — runs before forwarding, bounded by 8 ms. Sees tool calls echoed back as conversation history. This is inherently forensic for already-executed calls; it prevents the *next* call when a session is over budget or looping. Every request carries the whole conversation again, so each tool call is counted and reported once per session, the first time it appears; a call that is blocking stays blocking for as long as it is in the history. Chat Completions, Responses API and Anthropic Messages requests are all read, including messages whose content is a list of parts (images).
 
 2. **Response path** (`Inspect`) — the one place a tool call can be inspected *before* the agent executes it. Scoped to pure-function checks (allowlist, arg scanning, quarantine) that are safe to run twice. Non-streaming responses are checked whole.
 

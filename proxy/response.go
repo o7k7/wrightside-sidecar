@@ -128,6 +128,7 @@ func inspectNonStreamingResponse(cfg Config, respDetector ResponseDetector, sink
 
 	if res, ok := inspectBounded(cfg, respDetector, resp.Request, body); !ok {
 		log.Printf("response detection skipped (budget exceeded): %s %s", resp.Request.Method, resp.Request.URL.Path)
+		notifySkipped(respDetector, resp.Request, "response", len(body))
 	} else {
 		if res.err != nil {
 			log.Printf("response detection finding: %s %s: %v", resp.Request.Method, resp.Request.URL.Path, res.err)

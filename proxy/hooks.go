@@ -57,6 +57,22 @@ type ResponseDetector interface {
 	Inspect(ctx context.Context, req *http.Request, body []byte) (blocked bool, rewritten []byte, err error)
 }
 
+// SkipObserver is optionally implemented by a Detector or ResponseDetector
+// that wants to know when one of its checks ran out of the detection
+// budget and the traffic was let through unchecked. stage names which
+// check ("request", "response" or "streamed response"); size is the number
+// of bytes it was given. It is called from the request path, so it must
+// not block.
+type SkipObserver interface {
+	DetectionSkipped(req *http.Request, stage string, size int)
+}
+
+func notifySkipped(detector any, req *http.Request, stage string, size int) {
+	if o, ok := detector.(SkipObserver); ok {
+		o.DetectionSkipped(req, stage, size)
+	}
+}
+
 // Sink receives a captured copy of a response body once the stream to the
 // client has finished. It must not block — implementations should hand off
 // to a buffered channel and drop on backpressure (see internal/telemetry).

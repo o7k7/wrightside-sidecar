@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -22,6 +23,7 @@ type ProxyDetector struct {
 	detector *Detector
 	cost     *CostTracker
 	tier2    Tier2Detector
+	memo     *CallMemo
 	policy   *PolicyStore
 	provider transport.Provider
 	reporter Reporter
@@ -38,6 +40,7 @@ func NewProxyDetector(policy *PolicyStore, provider transport.Provider, cost *Co
 		detector: NewDetector(),
 		cost:     cost,
 		tier2:    tier2,
+		memo:     NewCallMemo(),
 		policy:   policy,
 		provider: provider,
 		reporter: reporter,
@@ -73,29 +76,51 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 
 	var rewritten []byte
 	if len(body) > 0 {
-		var calls []transport.ToolCall
-		if extracted, err := transport.ExtractToolCalls(p.provider, body); err == nil {
-			calls = extracted
-			now := time.Now()
-			for i := range calls {
-				calls[i].SessionID = sessionID
-				calls[i].Timestamp = now
-			}
+		// One parse serves tier1 and tier2. A body that isn't JSON yields
+		// an empty history, which is the same as nothing to check.
+		hist, _ := transport.ExtractHistory(body)
+		calls := hist.Calls
+		now := time.Now()
+		for i := range calls {
+			calls[i].SessionID = sessionID
+			calls[i].Timestamp = now
 		}
 
-		for _, tc := range calls {
+		// The body carries the whole conversation, so every earlier tool
+		// call is in it again. Checks that are pure functions of (call,
+		// policy) run on all of them every time: they are what a block
+		// rests on, and the policy may have changed since the call was
+		// first seen. Anything that counts runs once per call, the first
+		// time it shows up; what it found then is replayed afterwards.
+		for i, tc := range calls {
+			key := CallKey(tc, i)
+			first := p.memo.FirstSight(sessionID, key)
+
+			var pure []Finding
 			if f, ok := quarantineFinding(policy, tc); ok {
-				findings = append(findings, f)
+				pure = append(pure, f)
 			}
-			findings = append(findings, p.detector.CheckToolAbuse(tc, policy)...)
-			findings = append(findings, p.cost.CheckLoop(sessionID, tc, policy.LoopThreshold)...)
+			pure = append(pure, p.detector.CheckToolAbuse(tc, policy)...)
+			if !first {
+				for j := range pure {
+					pure[j].Replayed = true
+				}
+			}
+			findings = append(findings, pure...)
+
+			if first {
+				counted := p.cost.CheckLoop(sessionID, tc, policy.LoopThreshold)
+				p.memo.Remember(sessionID, key, counted)
+				findings = append(findings, counted...)
+			} else {
+				findings = append(findings, p.memo.Recall(sessionID, key)...)
+			}
 		}
 
 		// Everything behavioral — injection, escalation, taint, chaining —
 		// lives behind Tier2Detector (see tier2.go) and is skipped entirely
 		// when nil (the open-source build).
 		if p.tier2 != nil {
-			results, _ := transport.ExtractToolResults(p.provider, body)
 			tier2Findings, rw := p.tier2.CheckRequest(CheckContext{
 				SessionID:       sessionID,
 				ParentSessionID: parent,
@@ -103,22 +128,45 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 				Policy:          policy,
 				Provider:        p.provider,
 				Body:            body,
-			}, results, calls)
+				UserText:        hist.UserText,
+			}, hist.Results(), calls)
 			findings = append(findings, tier2Findings...)
 			rewritten = rw
 		}
 	}
 
+	// A block rests on every finding, old or new. Only what is new gets
+	// reported, and only what is new or blocking is returned for the log
+	// and the block message.
 	blocked := false
+	var fresh, relevant []Finding
 	for _, f := range findings {
-		if isBlocking(policy, f.Type) {
+		blocking := isBlocking(policy, f.Type)
+		if blocking {
 			blocked = true
-			break
+		}
+		if !f.Replayed {
+			fresh = append(fresh, f)
+		}
+		if !f.Replayed || blocking {
+			relevant = append(relevant, f)
 		}
 	}
 
-	p.reporter.Report(findings)
-	return blocked, rewritten, asError(findings)
+	p.reporter.Report(fresh)
+	return blocked, rewritten, asError(relevant)
+}
+
+// DetectionSkipped implements proxy.SkipObserver: a check that ran out of
+// its time budget was skipped and the traffic went through unchecked.
+// Reporting it makes that visible beyond the sidecar's own log.
+func (p *ProxyDetector) DetectionSkipped(req *http.Request, stage string, size int) {
+	p.reporter.Report([]Finding{{
+		Type:      "detection_skipped",
+		Severity:  SeverityMedium,
+		SessionID: sessionIDFromRequest(req),
+		Detail:    fmt.Sprintf("%s check ran out of its time budget and was skipped (%d bytes)", stage, size),
+	}})
 }
 
 // Inspect implements proxy.ResponseDetector. See that interface's doc for

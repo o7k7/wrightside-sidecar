@@ -12,6 +12,9 @@ type CheckContext struct {
 	Policy          Policy
 	Provider        transport.Provider
 	Body            []byte
+	// UserText returns what the user wrote in the conversation so far
+	// (decoded on first use). May be nil.
+	UserText func() string
 }
 
 // Tier2Detector is the seam between tier1 (this package, open-source) and
@@ -23,7 +26,10 @@ type CheckContext struct {
 //
 // Detect already extracts results/calls from the request body once;
 // they're passed in here so a Tier2Detector implementation never has to
-// re-parse it. The returned rewrittenBody mirrors ProxyDetector.Detect's
+// re-parse it. Both lists hold the whole conversation history, not only
+// what is new in this request: an implementation that keeps state must
+// skip what it has already processed (see CallMemo) and mark what it
+// reports about old items as Replayed. The returned rewrittenBody mirrors ProxyDetector.Detect's
 // own rewrite return — non-nil only when ctx.Policy.StripInjection caused a
 // tool result to be neutralized in place.
 type Tier2Detector interface {

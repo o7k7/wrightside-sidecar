@@ -80,7 +80,7 @@ func scanArgs(tc transport.ToolCall, policy Policy) []Finding {
 
 	var findings []Finding
 	walkStrings(value, func(s string) {
-		// shell_metacharacters and suspicious_url carry a raw snippet of
+		// Every finding here carries a raw snippet of
 		// whatever the tool call's arguments contained — arbitrary,
 		// attacker- or tool-controlled text that can embed real PII or
 		// secrets. Redact before it ever becomes part of a Finding, so
@@ -94,14 +94,18 @@ func scanArgs(tc transport.ToolCall, policy Policy) []Finding {
 		if pathTraversalRe.MatchString(s) {
 			findings = append(findings, Finding{
 				Type: "path_traversal", Severity: SeverityHigh,
-				Tool: tc.Name, SessionID: tc.SessionID, Detail: s,
+				Tool: tc.Name, SessionID: tc.SessionID, Detail: RedactDetail(s),
 			})
 		}
-		if u := urlRe.FindString(s); u != "" && policy.IsURLSuspicious(u) {
-			findings = append(findings, Finding{
-				Type: "suspicious_url", Severity: SeverityMedium,
-				Tool: tc.Name, SessionID: tc.SessionID, Detail: RedactDetail(u),
-			})
+		// Every URL in the value is checked, not only the first: an allowed
+		// URL placed ahead of another one must not vouch for it.
+		for _, u := range urlRe.FindAllString(s, -1) {
+			if policy.IsURLSuspicious(u) {
+				findings = append(findings, Finding{
+					Type: "suspicious_url", Severity: SeverityMedium,
+					Tool: tc.Name, SessionID: tc.SessionID, Detail: RedactDetail(u),
+				})
+			}
 		}
 		for _, p := range policy.ArgPatterns {
 			if p.Re.MatchString(s) {

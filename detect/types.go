@@ -24,6 +24,12 @@ type Finding struct {
 	Tool      string
 	SessionID string
 	Detail    string
+	// Replayed marks a finding about something the sidecar already
+	// handled in an earlier request of the same session. An agent sends
+	// the whole conversation again on every turn, so an old tool call is
+	// seen again each time: its findings still count toward blocking (a
+	// retry must not get past a block), but they are not reported again.
+	Replayed bool
 }
 
 // FindingsError bundles findings from one detection pass so the proxy's
