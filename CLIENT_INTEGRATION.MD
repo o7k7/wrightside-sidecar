@@ -210,12 +210,19 @@ it from the policy editor.
 ## 7. Querying findings
 
 Findings (and raw event history) are queryable per session from the control
-plane:
+plane, with an **admin** key:
 
 ```bash
 curl "http://localhost:9090/v1/events?session_id=<your-session-id>&limit=50" \
-  -H "Authorization: Bearer $CONTROLPLANE_API_KEY"
+  -H "Authorization: Bearer $CONTROLPLANE_ADMIN_KEY"
 ```
+
+Control plane keys have a role. The key a sidecar runs with can send
+findings and read the policy, and nothing else: it sits on every machine
+that runs an agent, so it cannot read findings or change the policy it is
+there to enforce. Reading findings and changing policy or integrations
+takes an admin key, which is also what you sign in to the web console with.
+A query returns at most 1000 events.
 
 Or use the web console's threat feed / investigation UI, which polls this
 same endpoint.
@@ -227,7 +234,7 @@ control plane (or the web console's Integrations page):
 
 ```bash
 curl -X PUT http://localhost:9090/v1/forwarding \
-  -H "Authorization: Bearer $CONTROLPLANE_API_KEY" \
+  -H "Authorization: Bearer $CONTROLPLANE_ADMIN_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "slack_webhook_url": "https://hooks.slack.com/services/...",
@@ -237,19 +244,29 @@ curl -X PUT http://localhost:9090/v1/forwarding \
   }'
 ```
 
-Every finding ingested for your tenant is fanned out to all configured
-destinations, best-effort, without affecting the request path.
+High and critical findings ingested for your tenant are fanned out to all
+configured destinations, best-effort, without affecting the request path.
+Findings that say the same thing (same type, tool and session) arrive as
+one message with a count, and a tenant gets at most 30 alerts a minute; the
+threat feed always has everything.
+
+Destinations must be public HTTPS addresses unless whoever runs the control
+plane has allowed private ones, and `datadog_site` must be one of Datadog's
+sites. Webhook URLs and the Datadog key are secrets: reading the config back
+shows them shortened (`https://hooks.slack.com/…a1B2`), and sending a
+shortened value back unchanged keeps the stored one.
 
 ## 9. Local quick start (for testing your integration)
 
 ```bash
-cp .env.example .env
-# edit .env: set TOOL_ALLOWLIST, CONTROLPLANE_API_KEYS, UPSTREAM_URL as needed
+make env          # writes .env with generated secrets
+# edit .env: set TOOL_ALLOWLIST, UPSTREAM_URL as needed
 make compose-up
 ```
 
 This starts Postgres, the control plane (`:9090`), the sidecar (`:8888`),
-and the web console (`:3000`). Point your agent's `OPENAI_BASE_URL` /
+and the web console (`:3000`), all reachable from this machine only. Sign in
+to the console with `CONTROLPLANE_ADMIN_KEY` from `.env`. Point your agent's `OPENAI_BASE_URL` /
 `ANTHROPIC_BASE_URL` at `http://localhost:8888` and you're integrated.
 
 ## 10. Current limitations to plan around
