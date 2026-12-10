@@ -122,7 +122,7 @@ session attribution.
 
 | Header | Purpose | Default if absent |
 |---|---|---|
-| `X-WrightSide-Session` | Stable ID for one agent session/conversation. Used for loop detection, token budgets, taint tracking. | A hash of your `Authorization` header — stable per API key, but shared across all sessions using that key. |
+| `X-WrightSide-Session` | Stable ID for one agent session/conversation. Used for loop detection, token budgets, taint tracking. | Derived from your API key and the conversation's first user message, so each conversation is its own session with no work on your side. Two conversations that open with the same message share one, and a client that drops its oldest messages starts a new one; set the header if either matters to you. |
 | `X-WrightSide-Parent-Session` | Set when your agent spawns a sub-agent, with the value being the spawning session's ID. Enables fan-out/privilege-handoff tracking. | Fan-out and handoff checks are skipped. |
 | `X-WrightSide-Agent-Role` | Declares which role (e.g. `supervisor`, `worker`) is making this call, matched against `RoleGrants` in policy. | Role-grant checks are skipped (unrestricted). |
 

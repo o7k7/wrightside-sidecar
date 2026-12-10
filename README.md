@@ -17,21 +17,26 @@ All checks run in-process — no network call, no data leaves your environment.
 | Finding | What triggers it | Env var to configure |
 |---|---|---|
 | `unauthorized_tool` | Tool call not in allowlist | `TOOL_ALLOWLIST` |
-| `shell_metacharacters` | `` ; & \| ` $ ( ) { } < > `` in any tool argument string | — |
+| `shell_metacharacters` | In a tool that runs commands: any of `` ; & \| ` $ ( ) { } < > `` in an argument. In any other tool: an argument that tries to start a command (`; rm …`, `\| sh`, `$(curl …)`, `/dev/tcp/`) | `SHELL_TOOLS` |
 | `path_traversal` | `../`, `/etc/passwd`, `/etc/shadow` in arguments | — |
 | `suspicious_url` | URL in arguments whose host isn't on the domain allowlist | `ALLOWED_DOMAINS` |
 | `recursive_loop` | Same tool+args hash appears ≥ N times in the last 20 calls | `LOOP_THRESHOLD` |
 | `subagent_fanout_explosion` | Parent session spawns more than N child sessions | `MAX_FANOUT` |
 | `token_budget_exceeded` | Session's cumulative token usage crosses the budget | `TOKEN_BUDGET` |
 | `quarantined_tool` | Tool on the auto-quarantine list (control plane only) | — |
-| `detection_skipped` | A check ran out of its 8 ms budget, so that request or response went through unchecked | — |
+| `detection_skipped` | A check ran out of its 8 ms budget, so that request or response went through unchecked (or was refused, if listed in `FAIL_CLOSED_TYPES`) | — |
+| `oversized_tool_call` | A streamed tool call grew past 4 MB before it was complete, so its arguments could not be checked | — |
 | custom | User-defined regex matched against any argument string | `CUSTOM_ARG_PATTERNS` |
+
+A tool call produces at most one finding of each type, quoting a short snippet around what matched.
 
 By default every finding is logged and forwarded — the request is never blocked unless you opt in:
 
 ```bash
 FAIL_CLOSED_TYPES=unauthorized_tool,path_traversal,shell_metacharacters
 ```
+
+Two of the types are about the limits of checking itself. Add `detection_skipped` to refuse traffic a check could not finish in time, instead of letting it through: without it, a request made large enough is a request that is not checked. A streamed tool call too large to hold is refused whenever any argument finding (or `oversized_tool_call` itself) is fail-closed.
 
 ---
 
@@ -55,7 +60,7 @@ docker run --rm \
 
 ```bash
 git clone https://github.com/o7k7/wrightside-sidecar
-cd sidecar
+cd wrightside-sidecar
 make build
 UPSTREAM_URL=https://api.openai.com ./bin/sidecar
 ```
@@ -83,7 +88,7 @@ All policy is configured via environment variables. A control plane (proprietary
 ```bash
 # Optional — both have defaults shown
 UPSTREAM_URL=https://api.openai.com      # or https://api.anthropic.com (default: https://api.openai.com)
-SIDECAR_ADDR=:8888                        # listen address (default: :8888)
+SIDECAR_ADDR=127.0.0.1:8888               # listen address (default: this machine only; ":8888" for all interfaces)
 
 # Tool allowlist
 TOOL_ALLOWLIST=read_file,http_get         # comma-separated; empty = unrestricted
@@ -97,6 +102,9 @@ TOKEN_BUDGET=100000
 LOOP_THRESHOLD=4
 MAX_FANOUT=10
 
+# Tools that run shell commands  (empty = go by name: bash, shell, run_command, ...)
+SHELL_TOOLS=bash,run_job
+
 # Custom argument patterns  (type:severity:regex, semicolon-separated)
 CUSTOM_ARG_PATTERNS=ssn_leak:high:\d{3}-\d{2}-\d{4};api_key:critical:sk-[a-zA-Z0-9]{20,}
 
@@ -109,13 +117,24 @@ STRIP_INJECTION=false
 # Telemetry  (optional; ships findings to a control plane)
 CONTROLPLANE_URL=
 CONTROLPLANE_API_KEY=
+
+# Findings file  (optional; one JSON object per line, with or without a control plane)
+EVENTS_FILE=./wrightside-events.jsonl
+```
+
+The sidecar has no login of its own. It listens on `127.0.0.1` by default; set `SIDECAR_ADDR=:8888` to accept connections from other hosts only on a network you trust. The Docker image sets that itself, since a container is not reachable otherwise.
+
+Without a control plane, findings go to the sidecar's log and, if `EVENTS_FILE` is set, to that file (rotated to `<file>.1` at 32 MB):
+
+```bash
+tail -f wrightside-events.jsonl | jq 'select(.severity == "high")'
 ```
 
 ### Request headers (set by your agent framework)
 
 | Header | Purpose |
 |---|---|
-| `X-WrightSide-Session` | Groups requests into one conversation for loop/budget tracking |
+| `X-WrightSide-Session` | Groups requests into one conversation for loop/budget tracking. Optional: without it, the sidecar recognises a conversation by its caller and first user message |
 | `X-WrightSide-Parent-Session` | Marks a sub-agent session; enables fan-out tracking |
 | `X-WrightSide-Agent-Role` | Declares the agent's role for per-role tool grant checks |
 

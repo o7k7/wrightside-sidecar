@@ -207,11 +207,21 @@ func (g *toolCallGate) decide() {
 }
 
 // overflow handles a tool call too large to hold: check what has arrived
-// (a quarantined or unlisted tool is still caught by name), and unless
-// that blocks, give up and pass the rest of the stream through unchecked.
+// (a quarantined or unlisted tool is still caught by name). If that
+// doesn't block, the arguments can no longer be checked, and the detector
+// decides (OversizeDecider): a policy that blocks on argument findings
+// would otherwise be passed by padding a call past the hold limit. Absent
+// a decision to block, give up and pass the rest of the stream through.
 func (g *toolCallGate) overflow() {
 	if g.check() {
 		return
+	}
+	if d, ok := g.inspector.(OversizeDecider); ok {
+		if block, reason := d.OversizedToolCall(g.req, g.held.Len()+g.pending.Len()); block {
+			log.Printf("streamed tool call over %d bytes blocked unchecked: %s %s: %v", maxHeldBytes, g.req.Method, g.req.URL.Path, reason)
+			g.block(reason)
+			return
+		}
 	}
 	log.Printf("streamed tool-call check incomplete (over %d bytes held), releasing: %s %s", maxHeldBytes, g.req.Method, g.req.URL.Path)
 	g.out.Write(g.held.Bytes())
@@ -229,7 +239,10 @@ func (g *toolCallGate) check() bool {
 	res, ok := inspectBounded(g.cfg, g.inspector, g.req, body)
 	if !ok {
 		log.Printf("streamed tool-call detection skipped (budget exceeded): %s %s", g.req.Method, g.req.URL.Path)
-		notifySkipped(g.inspector, g.req, "streamed response", len(body))
+		if block, reason := notifySkipped(g.inspector, g.req, "streamed response", len(body)); block {
+			g.block(reason)
+			return true
+		}
 		return false
 	}
 	if res.err != nil {
@@ -238,11 +251,17 @@ func (g *toolCallGate) check() bool {
 	if !res.blocked {
 		return false
 	}
+	g.block(res.err)
+	return true
+}
+
+// block drops everything held and sends the client an error event in its
+// place; the rest of the stream is then discarded.
+func (g *toolCallGate) block(reason error) {
 	g.held.Reset()
 	g.pending.Reset()
-	g.out.Write(sseBlockEvent(g.blockFormat(), res.err))
+	g.out.Write(sseBlockEvent(g.blockFormat(), reason))
 	g.state = gateBlocked
-	return true
 }
 
 // blockFormat picks the error event shape the client's SDK expects: the

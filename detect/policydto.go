@@ -18,6 +18,7 @@ type PolicyDTO struct {
 	StripInjection   bool                `json:"strip_injection"`
 	QuarantinedTools []string            `json:"quarantined_tools"`
 	ArgPatterns      []ArgPatternDTO     `json:"arg_patterns,omitempty"`
+	ShellTools       []string            `json:"shell_tools,omitempty"`
 }
 
 // ArgPatternDTO is the JSON-serializable form of ArgPattern. Pattern is the
@@ -39,6 +40,7 @@ func (p Policy) ToDTO() PolicyDTO {
 		FailClosedTypes:  setToSlice(p.FailClosedTypes),
 		StripInjection:   p.StripInjection,
 		QuarantinedTools: setToSlice(p.QuarantinedTools),
+		ShellTools:       setToSlice(p.ShellTools),
 	}
 	if len(p.RoleGrants) > 0 {
 		dto.RoleGrants = make(map[string][]string, len(p.RoleGrants))
@@ -69,6 +71,7 @@ func (dto PolicyDTO) ToPolicy() Policy {
 		FailClosedTypes:  sliceToSet(dto.FailClosedTypes),
 		StripInjection:   dto.StripInjection,
 		QuarantinedTools: sliceToSet(dto.QuarantinedTools),
+		ShellTools:       sliceToSet(dto.ShellTools),
 	}
 	if len(dto.RoleGrants) > 0 {
 		p.RoleGrants = make(map[string]map[string]struct{}, len(dto.RoleGrants))

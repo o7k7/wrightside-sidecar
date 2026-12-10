@@ -92,8 +92,9 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 		// rests on, and the policy may have changed since the call was
 		// first seen. Anything that counts runs once per call, the first
 		// time it shows up; what it found then is replayed afterwards.
+		keys := CallKeys(calls)
 		for i, tc := range calls {
-			key := CallKey(tc, i)
+			key := keys[i]
 			first := p.memo.FirstSight(sessionID, key)
 
 			var pure []Finding
@@ -157,16 +158,50 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 	return blocked, rewritten, asError(relevant)
 }
 
-// DetectionSkipped implements proxy.SkipObserver: a check that ran out of
-// its time budget was skipped and the traffic went through unchecked.
-// Reporting it makes that visible beyond the sidecar's own log.
-func (p *ProxyDetector) DetectionSkipped(req *http.Request, stage string, size int) {
-	p.reporter.Report([]Finding{{
+// argumentFindingTypes are the built-in findings that come from reading a
+// tool call's arguments.
+var argumentFindingTypes = []string{"shell_metacharacters", "path_traversal", "suspicious_url"}
+
+// OversizedToolCall implements proxy.OversizeDecider. A streamed tool call
+// too large to hold was checked by name only, so it is reported, and it is
+// refused when the policy blocks on oversized calls as such
+// ("oversized_tool_call" in FailClosedTypes) or on any finding that only
+// reading the arguments could have produced: letting it through would
+// turn "pad the call" into a way past those.
+func (p *ProxyDetector) OversizedToolCall(req *http.Request, held int) (bool, error) {
+	policy := p.policy.Get()
+	f := Finding{
+		Type:      "oversized_tool_call",
+		Severity:  SeverityHigh,
+		SessionID: sessionIDFromRequest(req),
+		Detail:    fmt.Sprintf("streamed tool call exceeded %d bytes before it was complete; its arguments were not checked", held),
+	}
+	p.reporter.Report([]Finding{f})
+
+	block := isBlocking(policy, f.Type)
+	for _, t := range argumentFindingTypes {
+		block = block || isBlocking(policy, t)
+	}
+	for _, ap := range policy.ArgPatterns {
+		block = block || isBlocking(policy, ap.Type)
+	}
+	return block, asError([]Finding{f})
+}
+
+// DetectionSkipped implements proxy.SkipObserver: a check ran out of its
+// time budget. That is reported, so it is visible beyond the sidecar's
+// own log, and the traffic is let through unless the policy lists
+// "detection_skipped" in FailClosedTypes, in which case it is refused: a
+// deployment can choose to stop what it could not check in time.
+func (p *ProxyDetector) DetectionSkipped(req *http.Request, stage string, size int) (bool, error) {
+	f := Finding{
 		Type:      "detection_skipped",
 		Severity:  SeverityMedium,
 		SessionID: sessionIDFromRequest(req),
-		Detail:    fmt.Sprintf("%s check ran out of its time budget and was skipped (%d bytes)", stage, size),
-	}})
+		Detail:    fmt.Sprintf("%s check ran out of its time budget (%d bytes)", stage, size),
+	}
+	p.reporter.Report([]Finding{f})
+	return isBlocking(p.policy.Get(), f.Type), asError([]Finding{f})
 }
 
 // Inspect implements proxy.ResponseDetector. See that interface's doc for
@@ -245,24 +280,25 @@ func isBlocking(policy Policy, findingType string) bool {
 	return ok
 }
 
-// sessionIDFromRequest uses a customer-supplied session header when present,
-// otherwise buckets by API key so chain detection still has something
-// stable to key off of across a conversation.
+// sessionIDFromRequest returns the session the proxy settled on before
+// detection ran: the client's X-WrightSide-Session header, or failing that
+// one derived from the conversation itself (proxy.withConversationSession).
+// A request that is neither (no header, not a conversation) is bucketed by
+// its credential, so it still has something stable to be counted under.
 func sessionIDFromRequest(r *http.Request) string {
-	// Check context first — the proxy stashes this before the director strips
-	// the header from the outgoing clone (resp.Request won't have the header,
-	// but does inherit the context).
+	// Context first: the director strips the header from the outgoing
+	// clone (resp.Request won't have it, but does inherit the context).
 	if sid, _ := r.Context().Value(proxy.CtxSession).(string); sid != "" {
 		return sid
 	}
 	if sid := r.Header.Get("X-WrightSide-Session"); sid != "" {
 		return sid
 	}
-	auth := r.Header.Get("Authorization")
-	if auth == "" {
+	key := proxy.CallerKey(r)
+	if key == "" {
 		return "anonymous"
 	}
-	sum := sha256.Sum256([]byte(auth))
+	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:8])
 }
 

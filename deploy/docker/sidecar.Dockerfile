@@ -11,6 +11,9 @@ FROM gcr.io/distroless/static-debian12
 
 COPY --from=builder /out/sidecar /sidecar
 
+# Inside a container the sidecar has to listen on every interface to be
+# reachable at all; the binary's own default is localhost only.
+ENV SIDECAR_ADDR=:8888
 EXPOSE 8888
 
 ENTRYPOINT ["/sidecar"]

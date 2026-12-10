@@ -21,9 +21,13 @@ type Config struct {
 
 // LoadConfig reads sidecar configuration from the environment.
 func LoadConfig() (Config, error) {
+	// The default is reachable from this machine only. The sidecar has no
+	// login of its own, so listening on every interface (":8888", needed
+	// inside a container or for agents on other hosts) is a choice to make
+	// explicitly, with the network around it in mind.
 	addr := os.Getenv("SIDECAR_ADDR")
 	if addr == "" {
-		addr = ":8888"
+		addr = "127.0.0.1:8888"
 	}
 
 	upstreamRaw := os.Getenv("UPSTREAM_URL")

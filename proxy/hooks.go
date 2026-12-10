@@ -58,19 +58,35 @@ type ResponseDetector interface {
 }
 
 // SkipObserver is optionally implemented by a Detector or ResponseDetector
-// that wants to know when one of its checks ran out of the detection
-// budget and the traffic was let through unchecked. stage names which
-// check ("request", "response" or "streamed response"); size is the number
-// of bytes it was given. It is called from the request path, so it must
-// not block.
+// that wants to know, and have a say, when one of its checks ran out of
+// the detection budget. stage names which check ("request", "response" or
+// "streamed response"); size is the number of bytes it was given.
+//
+// By default such traffic is let through unchecked (fail-open). Returning
+// block true refuses it instead, with reason as the message the agent
+// gets: the choice for a deployment that would rather stop a request it
+// could not check in time than let it pass, which also closes the route
+// of making a request large enough that it can't be. It is called from
+// the request path, so it must not block.
 type SkipObserver interface {
-	DetectionSkipped(req *http.Request, stage string, size int)
+	DetectionSkipped(req *http.Request, stage string, size int) (block bool, reason error)
 }
 
-func notifySkipped(detector any, req *http.Request, stage string, size int) {
+func notifySkipped(detector any, req *http.Request, stage string, size int) (block bool, reason error) {
 	if o, ok := detector.(SkipObserver); ok {
-		o.DetectionSkipped(req, stage, size)
+		return o.DetectionSkipped(req, stage, size)
 	}
+	return false, nil
+}
+
+// OversizeDecider is optionally implemented by a ResponseDetector to say
+// what happens to a streamed tool call too large for the gate to hold
+// until it is complete (see toolCallGate.overflow). By then the call has
+// been checked by name only; its arguments were never seen whole. block
+// true refuses the call, with reason as the message the agent gets.
+// Without this the call is released, as every unfinished check is.
+type OversizeDecider interface {
+	OversizedToolCall(req *http.Request, held int) (block bool, reason error)
 }
 
 // Sink receives a captured copy of a response body once the stream to the

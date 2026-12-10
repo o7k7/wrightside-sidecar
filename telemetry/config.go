@@ -6,16 +6,19 @@ package telemetry
 
 import "os"
 
-// Config points the sidecar at its control plane. Endpoint empty disables
-// telemetry entirely (e.g. local dev with no control plane running).
+// Config says where findings go. Endpoint is the control plane; File is a
+// local file that gets one JSON line per finding. Either, both or neither
+// may be set; with neither, findings appear in the sidecar's log only.
 type Config struct {
 	Endpoint string
 	APIKey   string
+	File     string
 }
 
 func LoadConfig() Config {
 	return Config{
 		Endpoint: os.Getenv("CONTROLPLANE_URL"),
 		APIKey:   os.Getenv("CONTROLPLANE_API_KEY"),
+		File:     os.Getenv("EVENTS_FILE"),
 	}
 }

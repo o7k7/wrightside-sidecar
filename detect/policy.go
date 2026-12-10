@@ -49,6 +49,70 @@ type Policy struct {
 	// a tool call's arguments. Populated from CUSTOM_ARG_PATTERNS env var
 	// (see LoadPolicy); also settable directly by the control plane.
 	ArgPatterns []ArgPattern
+	// ShellTools names the tools that run commands. The broad
+	// shell_metacharacters check applies to those tools only; every other
+	// tool gets the narrow command-injection form (see argscan.go). Empty
+	// means "go by the tool's name" (see RunsCommands).
+	ShellTools map[string]struct{}
+}
+
+// RunsCommands reports whether a tool executes shell commands: by the
+// declared ShellTools list when there is one, otherwise by its name.
+func (p Policy) RunsCommands(tool string) bool {
+	if len(p.ShellTools) > 0 {
+		_, ok := p.ShellTools[tool]
+		return ok
+	}
+	return looksLikeCommandTool(tool)
+}
+
+// commandWords are name parts that mark a tool as running commands
+// ("bash", "run_terminal_cmd", "local_shell", "executeCommand").
+var commandWords = map[string]bool{
+	"shell": true, "bash": true, "sh": true, "zsh": true, "powershell": true, "pwsh": true,
+	"terminal": true, "cmd": true, "command": true, "subprocess": true,
+}
+
+// commandNames are whole names that do. They are not matched as parts:
+// "execute_sql" and "run_query" are not shells.
+var commandNames = map[string]bool{"exec": true, "execute": true, "run": true, "system": true}
+
+func looksLikeCommandTool(name string) bool {
+	if commandNames[strings.ToLower(name)] {
+		return true
+	}
+	for _, w := range nameWords(name) {
+		if commandWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// nameWords splits a tool name into lower-case words at anything that is
+// not a letter or digit and at camelCase boundaries.
+func nameWords(name string) []string {
+	var words []string
+	start := 0
+	flush := func(end int) {
+		if end > start {
+			words = append(words, strings.ToLower(name[start:end]))
+		}
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		switch {
+		case !alnum:
+			flush(i)
+			start = i + 1
+		case i > start && c >= 'A' && c <= 'Z' && name[i-1] >= 'a' && name[i-1] <= 'z':
+			flush(i)
+			start = i
+		}
+	}
+	flush(len(name))
+	return words
 }
 
 // DefaultPolicy returns the same thresholds LoadPolicy falls back to when
@@ -151,6 +215,8 @@ const (
 // CUSTOM_ARG_PATTERNS is a semicolon-separated list of "type:severity:regex"
 // entries applied to every string in a tool call's arguments (e.g.
 // "ssn_leak:high:\d{3}-\d{2}-\d{4};api_key:critical:sk-[a-zA-Z0-9]{20,}").
+// SHELL_TOOLS is a comma-separated list of the tools that run commands;
+// leave it empty to go by tool names (see Policy.RunsCommands).
 func LoadPolicy() Policy {
 	return Policy{
 		AllowedTools:    toSet(os.Getenv("TOOL_ALLOWLIST")),
@@ -162,6 +228,7 @@ func LoadPolicy() Policy {
 		FailClosedTypes: toSet(os.Getenv("FAIL_CLOSED_TYPES")),
 		StripInjection:  boolEnv("STRIP_INJECTION", false),
 		ArgPatterns:     parseArgPatterns(os.Getenv("CUSTOM_ARG_PATTERNS")),
+		ShellTools:      toSet(os.Getenv("SHELL_TOOLS")),
 	}
 }
 

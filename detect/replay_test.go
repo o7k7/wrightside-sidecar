@@ -164,12 +164,24 @@ func TestDetect_ListContentRequestIsChecked(t *testing.T) {
 	}
 }
 
-func TestDetectionSkippedIsReported(t *testing.T) {
+func TestDetectionSkipped_ReportedAndBlocksOnlyIfPolicySaysSo(t *testing.T) {
 	rep := &captureReporter{}
-	d := NewProxyDetector(NewPolicyStore(DefaultPolicy()), transport.OpenAI, NewCostTracker(), rep, nil)
-	d.DetectionSkipped(sessionRequest("s"), "request", 3_000_000)
+	p := DefaultPolicy()
+	store := NewPolicyStore(p)
+	d := NewProxyDetector(store, transport.OpenAI, NewCostTracker(), rep, nil)
+
+	block, reason := d.DetectionSkipped(sessionRequest("s"), "request", 3_000_000)
+	if block || reason == nil {
+		t.Fatalf("block=%v reason=%v, want fail-open with a reason", block, reason)
+	}
 	if len(rep.got) != 1 || rep.got[0].Type != "detection_skipped" || rep.got[0].SessionID != "s" {
 		t.Fatalf("got %+v", rep.got)
+	}
+
+	p.FailClosedTypes = map[string]struct{}{"detection_skipped": {}}
+	store.Set(p)
+	if block, _ := d.DetectionSkipped(sessionRequest("s"), "request", 3_000_000); !block {
+		t.Fatal("with detection_skipped fail-closed, a skipped check must block")
 	}
 }
 
@@ -195,15 +207,51 @@ func TestCallMemo(t *testing.T) {
 	}
 }
 
-func TestCallKey_FallsBackToPosition(t *testing.T) {
-	a := transport.ToolCall{Name: "f", Arguments: []byte(`{"x":1}`)}
-	if CallKey(a, 0) == CallKey(a, 1) {
-		t.Fatal("two id-less calls at different positions must not share a key")
+func TestCallKeys(t *testing.T) {
+	a := transport.ToolCall{ID: "call_0", Name: "poll", Arguments: []byte(`{"id":1}`)}
+	b := transport.ToolCall{ID: "call_1", Name: "poll", Arguments: []byte(`{"id":1}`)}
+	noID := transport.ToolCall{Name: "legacy", Arguments: []byte(`{}`)}
+
+	// The same history sent again gives the same keys, and appending to it
+	// leaves the earlier keys alone.
+	short := CallKeys([]transport.ToolCall{a, b, noID})
+	long := CallKeys([]transport.ToolCall{a, b, noID, a, noID})
+	for i := range short {
+		if short[i] != long[i] {
+			t.Fatalf("key %d changed when the history grew: %q -> %q", i, short[i], long[i])
+		}
 	}
-	if CallKey(a, 2) != CallKey(a, 2) {
-		t.Fatal("key must be stable")
+	// No two calls in one history share a key, even with a reused ID or none.
+	seen := map[string]bool{}
+	for i, k := range long {
+		if seen[k] {
+			t.Fatalf("call %d shares key %q with an earlier call", i, k)
+		}
+		seen[k] = true
 	}
-	if CallKey(transport.ToolCall{ID: "c9"}, 0) != CallKey(transport.ToolCall{ID: "c9"}, 5) {
-		t.Fatal("a call with an id is keyed by the id alone")
+}
+
+// Some OpenAI-compatible servers number tool calls from "call_0" again in
+// every response. A loop through such a server reuses one ID for every
+// repetition; it must still be counted as separate calls.
+func TestDetect_LoopWithReusedCallIDs(t *testing.T) {
+	rep := &captureReporter{}
+	d := NewProxyDetector(NewPolicyStore(DefaultPolicy()), transport.OpenAI, NewCostTracker(), rep, nil)
+
+	build := func(n int) []byte {
+		var sb strings.Builder
+		sb.WriteString(`{"messages":[{"role":"user","content":"wait for the job"}`)
+		for i := 0; i < n; i++ {
+			sb.WriteString(`,{"role":"assistant","content":null,"tool_calls":[{"id":"call_0","type":"function","function":{"name":"poll","arguments":"{\"job\":7}"}}]},{"role":"tool","tool_call_id":"call_0","content":"pending"}`)
+		}
+		sb.WriteString(`]}`)
+		return []byte(sb.String())
+	}
+	for turn := 1; turn <= 5; turn++ {
+		d.Detect(context.Background(), sessionRequest("s"), build(turn))
+	}
+	// threshold 4: the 4th and 5th repetitions each trip it, once.
+	if n := rep.count("recursive_loop", "poll"); n != 2 {
+		t.Fatalf("got %d recursive_loop findings, want 2", n)
 	}
 }

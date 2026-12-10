@@ -27,6 +27,7 @@ type Emitter struct {
 	cfg     Config
 	ch      chan Event
 	client  *http.Client
+	file    *fileSink
 	dropped atomic.Int64
 }
 
@@ -36,17 +37,26 @@ func NewEmitter(cfg Config) *Emitter {
 		ch:     make(chan Event, bufferSize),
 		client: &http.Client{Timeout: 5 * time.Second},
 	}
-	if cfg.Endpoint != "" {
+	if cfg.File != "" {
+		e.file = newFileSink(cfg.File)
+	}
+	if e.enabled() {
 		go e.run()
 	}
 	return e
 }
 
-// Report converts findings to events and queues them for shipping. If no
-// control plane is configured, or the buffer is full, events are dropped —
-// telemetry must never apply backpressure to the request path.
+// enabled reports whether findings have anywhere to go.
+func (e *Emitter) enabled() bool {
+	return e.cfg.Endpoint != "" || e.file != nil
+}
+
+// Report converts findings to events and queues them for the control
+// plane and the events file, whichever are configured. With neither, or
+// when the buffer is full, events are dropped — telemetry must never apply
+// backpressure to the request path.
 func (e *Emitter) Report(findings []detect.Finding) {
-	if e.cfg.Endpoint == "" {
+	if !e.enabled() {
 		return
 	}
 	for _, f := range findings {
@@ -73,7 +83,12 @@ func (e *Emitter) run() {
 		if len(batch) == 0 {
 			return
 		}
-		e.ship(batch)
+		if e.file != nil {
+			e.file.write(batch)
+		}
+		if e.cfg.Endpoint != "" {
+			e.ship(batch)
+		}
 		batch = batch[:0]
 	}
 

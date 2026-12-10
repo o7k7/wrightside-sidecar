@@ -113,21 +113,40 @@ func (m *CallMemo) Recall(sessionID, key string) []Finding {
 	return out
 }
 
-// CallKey identifies a tool call within a session. Providers give every
-// call an ID; one without (the legacy function_call form) falls back to
-// its position in the history plus its content, which stays the same from
-// one request to the next because history is only ever appended to.
-func CallKey(tc transport.ToolCall, position int) string {
-	if tc.ID != "" {
-		return "c:" + tc.ID
+// CallKeys returns one key per tool call, identifying it within a session
+// across requests. Each request carries the whole history, so the same
+// call must get the same key every time it is sent, and two different
+// calls must never share one.
+//
+// The provider's call ID does most of the work, but it is not trusted to
+// be unique: the big providers issue unique IDs, some OpenAI-compatible
+// servers restart at "call_0" in every response, and the legacy
+// function_call form has none. So the key is the ID, the tool name, the
+// size of the arguments, and which occurrence of that combination this is
+// within the history. History is only ever appended to, so the n-th
+// occurrence stays the n-th occurrence from one request to the next.
+// (A client that drops its oldest messages shifts that count for calls
+// that are otherwise indistinguishable; with unique IDs nothing shifts.)
+func CallKeys(calls []transport.ToolCall) []string {
+	keys := make([]string, len(calls))
+	seen := make(map[string]int, len(calls))
+	for i, tc := range calls {
+		base := fmt.Sprintf("c:%s:%s:%d", tc.ID, tc.Name, len(tc.Arguments))
+		keys[i] = fmt.Sprintf("%s#%d", base, seen[base])
+		seen[base]++
 	}
-	return fmt.Sprintf("c#%d:%s", position, hashCall(tc.Name, tc.Arguments))
+	return keys
 }
 
-// ResultKey identifies a tool result within a session, the same way.
-func ResultKey(r transport.ToolResult, position int) string {
-	if r.ID != "" {
-		return "r:" + r.ID
+// ResultKeys does the same for tool results, by the ID of the call they
+// answer, their length and their occurrence.
+func ResultKeys(results []transport.ToolResult) []string {
+	keys := make([]string, len(results))
+	seen := make(map[string]int, len(results))
+	for i, r := range results {
+		base := fmt.Sprintf("r:%s:%d", r.ID, len(r.Content))
+		keys[i] = fmt.Sprintf("%s#%d", base, seen[base])
+		seen[base]++
 	}
-	return fmt.Sprintf("r#%d:%d", position, len(r.Content))
+	return keys
 }

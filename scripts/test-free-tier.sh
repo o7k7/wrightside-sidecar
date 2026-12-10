@@ -125,18 +125,21 @@ send_tool_call() {
   # function.arguments in OpenAI's wire format is a stringified JSON object).
   local body
   body=$(python3 -c "
-import json, sys
+import json, sys, uuid
 name = sys.argv[1]
 args = json.loads(sys.argv[2])
+# A fresh ID per call, as providers issue them: the sidecar counts each
+# tool call once, so the same call sent again is a retry, not a repeat.
+call_id = 'call_' + uuid.uuid4().hex[:16]
 print(json.dumps({
     'model': 'gpt-4o',
     'messages': [
         {'role': 'user', 'content': 'task'},
         {'role': 'assistant', 'content': None, 'tool_calls': [{
-            'id': 'call_1', 'type': 'function',
+            'id': call_id, 'type': 'function',
             'function': {'name': name, 'arguments': json.dumps(args)}
         }]},
-        {'role': 'tool', 'tool_call_id': 'call_1', 'content': 'done'}
+        {'role': 'tool', 'tool_call_id': call_id, 'content': 'done'}
     ]
 }))
 " "$tool" "$args_obj")

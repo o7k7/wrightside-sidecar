@@ -59,6 +59,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// read the original values after the headers are gone.
 	r = stashWrightSideHeaders(r)
 	body := snapshotBody(r)
+	r = withConversationSession(r, body)
 	if requestsStream(body) {
 		r = r.WithContext(context.WithValue(r.Context(), ctxStreamRequested, true))
 	}
@@ -92,7 +93,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case <-ctx.Done():
 		log.Printf("detection skipped (budget exceeded): %s %s", r.Method, r.URL.Path)
-		notifySkipped(h.detector, r, "request", len(body))
+		if block, reason := notifySkipped(h.detector, r, "request", len(body)); block {
+			writeBlocked(w, reason)
+			return
+		}
 	}
 
 	h.proxy.ServeHTTP(w, r)
