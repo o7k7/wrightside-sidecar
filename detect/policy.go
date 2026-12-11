@@ -23,7 +23,7 @@ type Policy struct {
 	LoopThreshold  int
 	MaxFanout      int
 	// RoleGrants maps an agent role (declared via the
-	// X-WrightSide-Agent-Role header) to the tools it's provisioned to
+	// X-Stoplog-Agent-Role header) to the tools it's provisioned to
 	// use. A role absent from this map is unrestricted.
 	RoleGrants map[string]map[string]struct{}
 	// FailClosedTypes are finding Types that block the request outright

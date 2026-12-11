@@ -1,9 +1,9 @@
-# wrightSide
+# Stoplog
 
 A transparent reverse proxy that enforces security policy on LLM API traffic — drop it between your AI agent and OpenAI or Anthropic with a single env var change, no code modifications required.
 
 ```
-agent  →  OPENAI_BASE_URL=http://localhost:8888  →  wrightSide  →  api.openai.com
+agent  →  OPENAI_BASE_URL=http://localhost:8888  →  Stoplog  →  api.openai.com
 ```
 
 Runs synchronous, rule-based detection in the request/response path with an 8 ms budget, then forwards to the real provider unmodified regardless of the result (unless you opt into fail-closed per finding type). Zero third-party Go dependencies. Single static binary.
@@ -53,14 +53,14 @@ docker run --rm \
   -e TOOL_ALLOWLIST=read_file,http_get \
   -e FAIL_CLOSED_TYPES=unauthorized_tool \
   -p 8888:8888 \
-  wrightside-sidecar:latest
+  stoplog-sidecar:latest
 ```
 
 **From source**
 
 ```bash
-git clone https://github.com/o7k7/wrightside-sidecar
-cd wrightside-sidecar
+git clone https://github.com/o7k7/stoplog
+cd stoplog
 make build
 UPSTREAM_URL=https://api.openai.com ./bin/sidecar
 ```
@@ -119,7 +119,7 @@ CONTROLPLANE_URL=
 CONTROLPLANE_API_KEY=
 
 # Findings file  (optional; one JSON object per line, with or without a control plane)
-EVENTS_FILE=./wrightside-events.jsonl
+EVENTS_FILE=./stoplog-events.jsonl
 ```
 
 The sidecar has no login of its own. It listens on `127.0.0.1` by default; set `SIDECAR_ADDR=:8888` to accept connections from other hosts only on a network you trust. The Docker image sets that itself, since a container is not reachable otherwise.
@@ -127,16 +127,16 @@ The sidecar has no login of its own. It listens on `127.0.0.1` by default; set `
 Without a control plane, findings go to the sidecar's log and, if `EVENTS_FILE` is set, to that file (rotated to `<file>.1` at 32 MB):
 
 ```bash
-tail -f wrightside-events.jsonl | jq 'select(.severity == "high")'
+tail -f stoplog-events.jsonl | jq 'select(.severity == "high")'
 ```
 
 ### Request headers (set by your agent framework)
 
 | Header | Purpose |
 |---|---|
-| `X-WrightSide-Session` | Groups requests into one conversation for loop/budget tracking. Optional: without it, the sidecar recognises a conversation by its caller and first user message |
-| `X-WrightSide-Parent-Session` | Marks a sub-agent session; enables fan-out tracking |
-| `X-WrightSide-Agent-Role` | Declares the agent's role for per-role tool grant checks |
+| `X-Stoplog-Session` | Groups requests into one conversation for loop/budget tracking. Optional: without it, the sidecar recognises a conversation by its caller and first user message |
+| `X-Stoplog-Parent-Session` | Marks a sub-agent session; enables fan-out tracking |
+| `X-Stoplog-Agent-Role` | Declares the agent's role for per-role tool grant checks |
 
 ---
 
@@ -144,7 +144,7 @@ tail -f wrightside-events.jsonl | jq 'select(.severity == "high")'
 
 ```
                     ┌─────────────────────────────────────────┐
-                    │               wrightSide                │
+                    │                 Stoplog                 │
                     │                                         │
 request ──────────► │  Detect()  ──► policy checks ─► block? │──► upstream
                     │   (8ms)                                 │
@@ -181,7 +181,7 @@ This repo contains **Tier 1** only — the commodity checks every deployment nee
 
 ## How it compares
 
-**The gap wrightSide fills:** a compiled, zero-dependency transparent proxy that inspects tool call arguments at the structured JSON level, with in-process detection and no data egress, and that works for any agent regardless of language or framework.
+**The gap Stoplog fills:** a compiled, zero-dependency transparent proxy that inspects tool call arguments at the structured JSON level, with in-process detection and no data egress, and that works for any agent regardless of language or framework.
 
 ---
 

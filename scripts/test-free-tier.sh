@@ -17,8 +17,8 @@ set -euo pipefail
 SIDECAR_BIN="${SIDECAR_BIN:-./bin/sidecar}"
 MOCK_PORT=19999
 SIDECAR_PORT=18888
-SIDECAR_LOG=/tmp/tw-sidecar-test.log
-RESP_FILE=/tmp/tw-resp.json
+SIDECAR_LOG=/tmp/sl-sidecar-test.log
+RESP_FILE=/tmp/sl-resp.json
 SIDECAR_PID=""
 MOCK_PID=""
 PASS=0
@@ -118,8 +118,8 @@ start_sidecar() {
 send_tool_call() {
   local session="$1" parent="$2" tool="$3" args_obj="$4"
   local -a hdrs=(-H "Content-Type: application/json" -H "Authorization: Bearer sk-test")
-  [[ -n "$session" ]] && hdrs+=(-H "X-WrightSide-Session: $session")
-  [[ -n "$parent" ]]  && hdrs+=(-H "X-WrightSide-Parent-Session: $parent")
+  [[ -n "$session" ]] && hdrs+=(-H "X-Stoplog-Session: $session")
+  [[ -n "$parent" ]]  && hdrs+=(-H "X-Stoplog-Parent-Session: $parent")
 
   # Use python to safely encode the args object as a JSON string (the value of
   # function.arguments in OpenAI's wire format is a stringified JSON object).
@@ -154,8 +154,8 @@ print(json.dumps({
 send_plain() {
   local session="$1" parent="$2"
   local -a hdrs=(-H "Content-Type: application/json" -H "Authorization: Bearer sk-test")
-  [[ -n "$session" ]] && hdrs+=(-H "X-WrightSide-Session: $session")
-  [[ -n "$parent" ]]  && hdrs+=(-H "X-WrightSide-Parent-Session: $parent")
+  [[ -n "$session" ]] && hdrs+=(-H "X-Stoplog-Session: $session")
+  [[ -n "$parent" ]]  && hdrs+=(-H "X-Stoplog-Parent-Session: $parent")
   curl -s -o "$RESP_FILE" -w "%{http_code}" \
     "http://127.0.0.1:$SIDECAR_PORT/v1/chat/completions" \
     "${hdrs[@]}" \
@@ -175,7 +175,7 @@ check() {
 
 # ── Test suite ────────────────────────────────────────────────────────────────
 
-printf "\n${BOLD}=== wrightSide free-tier detection tests ===${NC}\n"
+printf "\n${BOLD}=== Stoplog free-tier detection tests ===${NC}\n"
 
 # ── 1. Allowlist enforcement ──────────────────────────────────────────────────
 printf "\n${BOLD}[1/14] Tool allowlist enforcement${NC}\n"
@@ -250,7 +250,7 @@ check "different tool on same session passes (counter resets)" "200" "$code"
 
 # ── 7. Sub-agent fan-out explosion ────────────────────────────────────────────
 printf "\n${BOLD}[7/14] Sub-agent fan-out explosion${NC}\n"
-# Each child session that sets X-WrightSide-Parent-Session is counted against
+# Each child session that sets X-Stoplog-Parent-Session is counted against
 # the parent. With MAX_FANOUT=2, the 3rd unique child triggers the finding.
 start_sidecar MAX_FANOUT=2 FAIL_CLOSED_TYPES=subagent_fanout_explosion
 

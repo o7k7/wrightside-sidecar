@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 type captureReporter struct{ got []Finding }
@@ -41,7 +41,7 @@ func conversation(n int, name func(int) string, args func(int) string) []byte {
 
 func sessionRequest(session string) *http.Request {
 	req, _ := http.NewRequest(http.MethodPost, "http://sidecar/v1/chat/completions", nil)
-	req.Header.Set("X-WrightSide-Session", session)
+	req.Header.Set("X-Stoplog-Session", session)
 	return req
 }
 

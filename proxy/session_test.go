@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // sessionRecorder notes the session the proxy settled on for each request.
@@ -75,7 +75,7 @@ func TestSession_DerivedFromConversation(t *testing.T) {
 }
 
 func TestSession_HeaderWins(t *testing.T) {
-	got := sessionFor(t, map[string]string{"Authorization": "Bearer k1", "X-WrightSide-Session": "mine"},
+	got := sessionFor(t, map[string]string{"Authorization": "Bearer k1", "X-Stoplog-Session": "mine"},
 		`{"messages":[{"role":"user","content":"plan a trip"}]}`)
 	if got != "mine" {
 		t.Fatalf("session = %q, want the header's value", got)
@@ -129,7 +129,7 @@ func TestGate_OversizedCallBlockedWhenDetectorSaysSo(t *testing.T) {
 
 	blocker := &decidingInspector{block: true}
 	got := runGate(t, transport.OpenAI, stream, blocker, false)
-	if blocker.asked != 1 || strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+	if blocker.asked != 1 || strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("asked=%d, oversized call not blocked:\n%s", blocker.asked, got)
 	}
 	if !strings.Contains(got, "On it.") && !strings.Contains(got, openAIText) {

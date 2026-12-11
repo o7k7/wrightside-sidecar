@@ -1,7 +1,7 @@
-# WrightSide Client Integration Guide
+# Stoplog Client Integration Guide
 
 This document is for engineers integrating their own agent application with a
-running WrightSide sidecar. It covers how to point your agent at the
+running Stoplog sidecar. It covers how to point your agent at the
 sidecar, what headers and policy controls are available, and what behavior
 to expect (especially around failure modes and streaming).
 
@@ -10,17 +10,17 @@ in this doc's last section, or `IMPLEMENTATION.MD` for architecture.
 
 ## 1. How it works
 
-WrightSide is a transparent reverse proxy. Your agent talks to it exactly as
+Stoplog is a transparent reverse proxy. Your agent talks to it exactly as
 it would talk to OpenAI or Anthropic directly — same paths, same request/
 response bodies, same streaming behavior. The only change on your end is the
 base URL.
 
 ```
-Your Agent  --(OPENAI_BASE_URL / ANTHROPIC_BASE_URL)-->  WrightSide Sidecar  -->  api.openai.com / api.anthropic.com
+Your Agent  --(OPENAI_BASE_URL / ANTHROPIC_BASE_URL)-->  Stoplog Sidecar  -->  api.openai.com / api.anthropic.com
 ```
 
 The sidecar forwards your `Authorization` header (your real provider API
-key) through unmodified — WrightSide never sees or stores your upstream
+key) through unmodified — Stoplog never sees or stores your upstream
 provider credentials beyond the lifetime of the request.
 
 ## 2. Pointing your agent at the sidecar
@@ -109,26 +109,26 @@ dropped and the stream ends with an error event instead, so the tool call
 never reaches your agent. The official SDKs raise it like any API error:
 `openai.APIError` (OpenAI, Python and Node), `anthropic.APIStatusError`
 (Anthropic Python) or `anthropic.APIError` (Anthropic Node). The message
-contains `request blocked by wrightSide policy`.
+contains `request blocked by Stoplog policy`.
 
 The sidecar always talks to your client uncompressed (it drops your
 `Accept-Encoding` and negotiates compression with the provider itself), so
 it can read every response it checks.
 
-## 4. Headers WrightSide understands
+## 4. Headers Stoplog understands
 
 These are optional. Without them, detection still runs, but with coarser
 session attribution.
 
 | Header | Purpose | Default if absent |
 |---|---|---|
-| `X-WrightSide-Session` | Stable ID for one agent session/conversation. Used for loop detection, token budgets, taint tracking. | Derived from your API key and the conversation's first user message, so each conversation is its own session with no work on your side. Two conversations that open with the same message share one, and a client that drops its oldest messages starts a new one; set the header if either matters to you. |
-| `X-WrightSide-Parent-Session` | Set when your agent spawns a sub-agent, with the value being the spawning session's ID. Enables fan-out/privilege-handoff tracking. | Fan-out and handoff checks are skipped. |
-| `X-WrightSide-Agent-Role` | Declares which role (e.g. `supervisor`, `worker`) is making this call, matched against `RoleGrants` in policy. | Role-grant checks are skipped (unrestricted). |
+| `X-Stoplog-Session` | Stable ID for one agent session/conversation. Used for loop detection, token budgets, taint tracking. | Derived from your API key and the conversation's first user message, so each conversation is its own session with no work on your side. Two conversations that open with the same message share one, and a client that drops its oldest messages starts a new one; set the header if either matters to you. |
+| `X-Stoplog-Parent-Session` | Set when your agent spawns a sub-agent, with the value being the spawning session's ID. Enables fan-out/privilege-handoff tracking. | Fan-out and handoff checks are skipped. |
+| `X-Stoplog-Agent-Role` | Declares which role (e.g. `supervisor`, `worker`) is making this call, matched against `RoleGrants` in policy. | Role-grant checks are skipped (unrestricted). |
 
 **Recommendation:** if your agent framework supports multi-agent handoffs,
-set `X-WrightSide-Session` to a UUID you generate per conversation (not per
-HTTP request), and set `X-WrightSide-Parent-Session` + `X-WrightSide-Agent-Role`
+set `X-Stoplog-Session` to a UUID you generate per conversation (not per
+HTTP request), and set `X-Stoplog-Parent-Session` + `X-Stoplog-Agent-Role`
 whenever one agent spawns or delegates to another. This is what makes loop
 detection, fan-out limits, and privilege-escalation checks effective.
 
@@ -146,10 +146,10 @@ Set on the sidecar process:
 |---|---|---|
 | `TOOL_ALLOWLIST` | `tool_a,tool_b` | Tools your agent is authorized to call. Unset = no restriction (log-only). |
 | `ALLOWED_DOMAINS` | `api.example.com,internal.svc` | Domains tool-output URLs are allowed to reference. Unset = only raw-IP hosts are flagged. |
-| `AGENT_ROLE_GRANTS` | `supervisor:read_file,http_post;worker:read_file` | Per-role tool grants, checked against `X-WrightSide-Agent-Role`. |
+| `AGENT_ROLE_GRANTS` | `supervisor:read_file,http_post;worker:read_file` | Per-role tool grants, checked against `X-Stoplog-Agent-Role`. |
 | `TOKEN_BUDGET` | integer, default `100000` | Per-session prompt+completion token ceiling. `0` disables. |
 | `LOOP_THRESHOLD` | integer, default `4` | Repeats of the same (tool, args) hash before flagging a recursive loop. `0` disables. |
-| `MAX_FANOUT` | integer, default `10` | Max sub-agents a session may spawn (via `X-WrightSide-Parent-Session`). `0` disables. |
+| `MAX_FANOUT` | integer, default `10` | Max sub-agents a session may spawn (via `X-Stoplog-Parent-Session`). `0` disables. |
 | `FAIL_CLOSED_TYPES` | `token_budget_exceeded,recursive_loop` | Finding types that **block** the request instead of just logging. Empty = fully fail-open (the default — nothing is ever blocked unless you opt in). |
 | `STRIP_INJECTION` | `true`/`false`, default `false` | Neutralize detected prompt-injection content in tool results before it reaches the model, rather than only flagging it. |
 
@@ -279,6 +279,6 @@ to the console with `CONTROLPLANE_ADMIN_KEY` from `.env`. Point your agent's `OP
 - Policy is scoped per control-plane API key (tenant), not per individual
   agent. If you need different tool budgets for different agents, issue a
   separate API key per agent.
-- Telemetry ships as WrightSide's own JSON event shape, not OpenTelemetry
+- Telemetry ships as Stoplog's own JSON event shape, not OpenTelemetry
   spans — if you need OTel-native ingestion into an existing collector, use
   the generic webhook forwarder as a bridge for now.

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // isStreamingResponse reports whether resp is an SSE stream rather than a
@@ -150,7 +150,7 @@ func inspectNonStreamingResponse(cfg Config, respDetector ResponseDetector, sink
 	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
 }
 
-// setBlockedResponse replaces resp in place with wrightSide's policy-block
+// setBlockedResponse replaces resp in place with Stoplog's policy-block
 // error — the same body shape writeBlocked sends on the request side, so a
 // response-side block looks identical to the agent.
 func setBlockedResponse(resp *http.Response, reason error) {

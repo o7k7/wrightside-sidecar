@@ -15,7 +15,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // fakeInspector blocks any tool-call body containing blockOn, after delay.
@@ -159,7 +159,7 @@ func TestGate_BlockedToolCall_OpenAI(t *testing.T) {
 	var ev struct {
 		Error struct{ Type, Message string } `json:"error"`
 	}
-	if err := json.Unmarshal(data, &ev); err != nil || ev.Error.Type != "wrightside_policy_block" {
+	if err := json.Unmarshal(data, &ev); err != nil || ev.Error.Type != "stoplog_policy_block" {
 		t.Fatalf("want an OpenAI-shaped error event, got %s (err %v)", data, err)
 	}
 	if !strings.Contains(ev.Error.Message, "unauthorized_tool") {
@@ -186,7 +186,7 @@ func TestGate_BlockedToolCall_Anthropic(t *testing.T) {
 		Type  string
 		Error struct{ Type string } `json:"error"`
 	}
-	if err := json.Unmarshal(data, &ev); err != nil || ev.Type != "error" || ev.Error.Type != "wrightside_policy_block" {
+	if err := json.Unmarshal(data, &ev); err != nil || ev.Type != "error" || ev.Error.Type != "stoplog_policy_block" {
 		t.Fatalf("want an Anthropic-shaped error event, got %s (err %v)", data, err)
 	}
 }
@@ -228,7 +228,7 @@ func TestGate_OverflowChecksWhatArrivedThenFailsOpen(t *testing.T) {
 	// a forbidden (or quarantined) tool through.
 	insp = &fakeInspector{blockOn: "delete_db"}
 	got := runGate(t, transport.OpenAI, stream, insp, false)
-	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("an oversized forbidden call must still be blocked, got:\n%s", got)
 	}
 }
@@ -238,7 +238,7 @@ func TestGate_OverflowChecksWhatArrivedThenFailsOpen(t *testing.T) {
 func TestGate_StreamEndingWithoutDoneIsStillChecked(t *testing.T) {
 	insp := &fakeInspector{blockOn: "delete_db"}
 	got := runGate(t, transport.OpenAI, openAIText+openAIToolCall, insp, false)
-	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("want the tool call blocked at EOF, got:\n%s", got)
 	}
 }
@@ -247,7 +247,7 @@ func TestGate_CRLFLineEndings(t *testing.T) {
 	stream := strings.ReplaceAll(openAIText+openAIToolCall+openAIDone, "\n", "\r\n")
 	insp := &fakeInspector{blockOn: "delete_db"}
 	got := runGate(t, transport.OpenAI, stream, insp, true)
-	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("want the tool call blocked with CRLF framing, got:\n%s", got)
 	}
 }
@@ -296,7 +296,7 @@ func TestProxy_StreamingToolCallBlocked(t *testing.T) {
 	h.ServeHTTP(rec, req)
 
 	body := rec.Body.String()
-	if !strings.HasPrefix(body, openAIText) || strings.Contains(body, "tool_calls") || !strings.Contains(body, "wrightside_policy_block") {
+	if !strings.HasPrefix(body, openAIText) || strings.Contains(body, "tool_calls") || !strings.Contains(body, "stoplog_policy_block") {
 		t.Fatalf("client got:\n%s", body)
 	}
 	if cl := rec.Header().Get("Content-Length"); cl != "" {
@@ -331,7 +331,7 @@ func TestGate_CROnlyLineEndings(t *testing.T) {
 	stream := strings.ReplaceAll(openAIText+openAIToolCall+openAIDone, "\n", "\r")
 	for _, oneByte := range []bool{false, true} {
 		got := runGate(t, transport.OpenAI, stream, &fakeInspector{blockOn: "delete_db"}, oneByte)
-		if strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+		if strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 			t.Fatalf("oneByte=%v: want the tool call blocked with \\r framing, got:\n%q", oneByte, got)
 		}
 	}
@@ -340,7 +340,7 @@ func TestGate_CROnlyLineEndings(t *testing.T) {
 func TestGate_ByteOrderMark(t *testing.T) {
 	stream := "\xEF\xBB\xBF" + openAIToolCall + openAIDone
 	got := runGate(t, transport.OpenAI, stream, &fakeInspector{blockOn: "delete_db"}, false)
-	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "wrightside_policy_block") {
+	if strings.Contains(got, "tool_calls") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("want the tool call blocked behind a BOM, got:\n%q", got)
 	}
 }
@@ -355,7 +355,7 @@ func TestGate_ToolCallAfterEndMarker(t *testing.T) {
 		t.Fatalf("the allowed part should pass unchanged, got:\n%s", got)
 	}
 	rest := strings.TrimPrefix(got, openAIText+allowed+openAIDone)
-	if strings.Contains(rest, "delete_db") || !strings.Contains(rest, "wrightside_policy_block") {
+	if strings.Contains(rest, "delete_db") || !strings.Contains(rest, "stoplog_policy_block") {
 		t.Fatalf("tool call after [DONE] leaked, got:\n%s", rest)
 	}
 }
@@ -368,7 +368,7 @@ func TestGate_ResponsesAPIBlocked(t *testing.T) {
 		`{"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"delete_db","arguments":"{}"}]}}`,
 	)
 	got := runGate(t, transport.OpenAI, stream, &fakeInspector{blockOn: "delete_db"}, false)
-	if !strings.Contains(got, "On it.") || strings.Contains(got, "function_call") || !strings.Contains(got, "wrightside_policy_block") {
+	if !strings.Contains(got, "On it.") || strings.Contains(got, "function_call") || !strings.Contains(got, "stoplog_policy_block") {
 		t.Fatalf("want the Responses API tool call blocked, got:\n%s", got)
 	}
 }
@@ -416,7 +416,7 @@ func TestProxy_StreamRequestedButMislabeled(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"stream":true}`)))
-	if body := rec.Body.String(); strings.Contains(body, "tool_calls") || !strings.Contains(body, "wrightside_policy_block") {
+	if body := rec.Body.String(); strings.Contains(body, "tool_calls") || !strings.Contains(body, "stoplog_policy_block") {
 		t.Fatalf("mislabeled stream not gated, client got:\n%s", body)
 	}
 }

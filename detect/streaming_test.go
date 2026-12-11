@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/proxy"
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/proxy"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // streamingUpstream serves an OpenAI-style SSE response: a text delta, then
@@ -60,7 +60,7 @@ func TestStreaming_UnauthorizedToolBlockedBeforeDelivery(t *testing.T) {
 	if strings.Contains(body, `"tool_calls"`) || strings.Contains(body, "[DONE]") {
 		t.Fatalf("unauthorized tool call reached the agent:\n%s", body)
 	}
-	if !strings.Contains(body, "wrightside_policy_block") || !strings.Contains(body, "unauthorized_tool") {
+	if !strings.Contains(body, "stoplog_policy_block") || !strings.Contains(body, "unauthorized_tool") {
 		t.Fatalf("want a policy-block error event naming the finding, got:\n%s", body)
 	}
 }
@@ -70,7 +70,7 @@ func TestStreaming_AllowedToolPassesThrough(t *testing.T) {
 	if !strings.Contains(body, `"name":"read_file"`) || !strings.HasSuffix(body, "data: [DONE]\n\n") {
 		t.Fatalf("allowed tool call should pass unchanged, got:\n%s", body)
 	}
-	if strings.Contains(body, "wrightside_policy_block") {
+	if strings.Contains(body, "stoplog_policy_block") {
 		t.Fatalf("allowed tool call was blocked:\n%s", body)
 	}
 }

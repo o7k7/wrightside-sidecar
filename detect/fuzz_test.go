@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 func FuzzScanArgs(f *testing.F) {

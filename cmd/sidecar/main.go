@@ -5,10 +5,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/o7k7/wrightside-sidecar/detect"
-	"github.com/o7k7/wrightside-sidecar/proxy"
-	"github.com/o7k7/wrightside-sidecar/telemetry"
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/detect"
+	"github.com/o7k7/stoplog/proxy"
+	"github.com/o7k7/stoplog/telemetry"
+	"github.com/o7k7/stoplog/transport"
 )
 
 func main() {
@@ -39,7 +39,7 @@ func main() {
 	})
 	mux.Handle("/", proxy.New(cfg, detector, sink, detector))
 
-	log.Printf("wrightSide sidecar listening on %s, forwarding to %s", cfg.ListenAddr, cfg.Upstream)
+	log.Printf("Stoplog sidecar listening on %s, forwarding to %s", cfg.ListenAddr, cfg.Upstream)
 	if err := http.ListenAndServe(cfg.ListenAddr, mux); err != nil {
 		log.Fatal(err)
 	}

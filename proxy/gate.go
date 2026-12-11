@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // maxHeldBytes bounds how much of a stream the gate holds back while a tool
@@ -24,7 +24,7 @@ var maxHeldBytes = 4 << 20
 // don't cut the connection. A var so tests can lower it.
 var keepAliveInterval = 15 * time.Second
 
-var keepAliveComment = []byte(": wrightside: checking tool call\n\n")
+var keepAliveComment = []byte(": stoplog: checking tool call\n\n")
 
 type gateState int
 
@@ -287,7 +287,7 @@ func sseBlockEvent(format transport.StreamFormat, reason error) []byte {
 		data, _ := json.Marshal(map[string]any{
 			"type": "error",
 			"error": map[string]string{
-				"type":    "wrightside_policy_block",
+				"type":    "stoplog_policy_block",
 				"message": blockMessage(reason),
 			},
 		})

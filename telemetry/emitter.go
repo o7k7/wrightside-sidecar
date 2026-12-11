@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/detect"
+	"github.com/o7k7/stoplog/detect"
 )
 
 const (

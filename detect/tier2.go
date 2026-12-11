@@ -1,6 +1,6 @@
 package detect
 
-import "github.com/o7k7/wrightside-sidecar/transport"
+import "github.com/o7k7/stoplog/transport"
 
 // CheckContext carries the per-request identifiers and resolved policy a
 // Tier2Detector needs, so it never has to re-derive them from the raw

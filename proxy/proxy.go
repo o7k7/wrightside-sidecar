@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // New builds the sidecar's HTTP handler. detector, sink, and respDetector
@@ -52,12 +52,12 @@ type handler struct {
 // detector still fails open: only a result that arrives within the budget
 // can block or rewrite anything.
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Stash WrightSide headers in context before forwarding. The director
+	// Stash Stoplog headers in context before forwarding. The director
 	// strips them from the outgoing clone so they don't reach the upstream
 	// provider, but resp.Request (which is that clone) is what CostSink and
 	// Inspect receive — context is inherited by the clone so they can still
 	// read the original values after the headers are gone.
-	r = stashWrightSideHeaders(r)
+	r = stashStoplogHeaders(r)
 	body := snapshotBody(r)
 	r = withConversationSession(r, body)
 	if requestsStream(body) {
@@ -120,7 +120,7 @@ func blockedBody(reason error) []byte {
 	body, _ := json.Marshal(map[string]any{
 		"error": map[string]string{
 			"message": blockMessage(reason),
-			"type":    "wrightside_policy_block",
+			"type":    "stoplog_policy_block",
 		},
 	})
 	return body
@@ -129,7 +129,7 @@ func blockedBody(reason error) []byte {
 // blockMessage is the human-readable reason every kind of block carries:
 // the 403 bodies above and the in-stream error event (sseBlockEvent).
 func blockMessage(reason error) string {
-	msg := "request blocked by wrightSide policy"
+	msg := "request blocked by Stoplog policy"
 	if reason != nil {
 		msg = fmt.Sprintf("%s: %s", msg, reason.Error())
 	}

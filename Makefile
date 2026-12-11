@@ -1,6 +1,6 @@
-MODULE      := github.com/o7k7/wrightside-sidecar
+MODULE      := github.com/o7k7/stoplog
 BUILD_DIR   := ./bin
-DOCKER_NS   := wrightside
+DOCKER_NS   := stoplog
 DOCKER_TAG  := latest
 DOCKERFILES := deploy/docker
 

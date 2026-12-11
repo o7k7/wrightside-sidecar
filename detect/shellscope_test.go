@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 func countType(findings []Finding, typ string) int {

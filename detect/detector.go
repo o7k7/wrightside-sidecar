@@ -1,6 +1,6 @@
 package detect
 
-import "github.com/o7k7/wrightside-sidecar/transport"
+import "github.com/o7k7/stoplog/transport"
 
 // Detector runs tier1 tool/function-call abuse checks: allowlist
 // enforcement and argument anomaly scanning. Tool-chaining pattern

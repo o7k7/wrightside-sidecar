@@ -3,7 +3,7 @@ package telemetry
 import (
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/detect"
+	"github.com/o7k7/stoplog/detect"
 )
 
 // Event is the wire format shipped to the control plane. TenantID is

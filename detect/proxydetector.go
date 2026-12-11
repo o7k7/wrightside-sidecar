@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/proxy"
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/proxy"
+	"github.com/o7k7/stoplog/transport"
 )
 
 // ProxyDetector adapts Detector to the sidecar proxy's Detector interface
@@ -53,7 +53,7 @@ func (p *ProxyDetector) Detect(ctx context.Context, req *http.Request, body []by
 	parent := parentSessionIDFromRequest(req)
 	role, _ := req.Context().Value(proxy.CtxRole).(string)
 	if role == "" {
-		role = req.Header.Get("X-WrightSide-Agent-Role")
+		role = req.Header.Get("X-Stoplog-Agent-Role")
 	}
 
 	var findings []Finding
@@ -281,7 +281,7 @@ func isBlocking(policy Policy, findingType string) bool {
 }
 
 // sessionIDFromRequest returns the session the proxy settled on before
-// detection ran: the client's X-WrightSide-Session header, or failing that
+// detection ran: the client's X-Stoplog-Session header, or failing that
 // one derived from the conversation itself (proxy.withConversationSession).
 // A request that is neither (no header, not a conversation) is bucketed by
 // its credential, so it still has something stable to be counted under.
@@ -291,7 +291,7 @@ func sessionIDFromRequest(r *http.Request) string {
 	if sid, _ := r.Context().Value(proxy.CtxSession).(string); sid != "" {
 		return sid
 	}
-	if sid := r.Header.Get("X-WrightSide-Session"); sid != "" {
+	if sid := r.Header.Get("X-Stoplog-Session"); sid != "" {
 		return sid
 	}
 	key := proxy.CallerKey(r)
@@ -309,5 +309,5 @@ func parentSessionIDFromRequest(r *http.Request) string {
 	if s, _ := r.Context().Value(proxy.CtxParentSession).(string); s != "" {
 		return s
 	}
-	return r.Header.Get("X-WrightSide-Parent-Session")
+	return r.Header.Get("X-Stoplog-Parent-Session")
 }

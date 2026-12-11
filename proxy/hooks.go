@@ -10,9 +10,9 @@ import (
 type ctxKey int
 
 const (
-	CtxSession       ctxKey = iota // X-WrightSide-Session
-	CtxParentSession               // X-WrightSide-Parent-Session
-	CtxRole                        // X-WrightSide-Agent-Role
+	CtxSession       ctxKey = iota // X-Stoplog-Session
+	CtxParentSession               // X-Stoplog-Parent-Session
+	CtxRole                        // X-Stoplog-Agent-Role
 
 	ctxStreamRequested // request body asked for "stream": true
 )

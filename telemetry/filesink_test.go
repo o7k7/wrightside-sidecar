@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/o7k7/wrightside-sidecar/detect"
+	"github.com/o7k7/stoplog/detect"
 )
 
 func readEvents(t *testing.T, path string) []Event {

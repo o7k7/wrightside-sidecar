@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/o7k7/wrightside-sidecar/transport"
+	"github.com/o7k7/stoplog/transport"
 )
 
 func TestCheckTokenUsage_BelowBudget(t *testing.T) {
