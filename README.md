@@ -42,18 +42,32 @@ Two of the types are about the limits of checking itself. Add `detection_skipped
 
 ## Quick start
 
+**Download**
+
+Get the archive for your platform from the [latest release](https://github.com/o7k7/stoplog/releases/latest), unpack it, and run:
+
+```bash
+UPSTREAM_URL=https://api.openai.com ./stoplog
+```
+
+`stoplog help` lists the main settings and `stoplog version` prints the version. Each release has a `checksums.txt` with the SHA-256 of every archive.
+
 **Docker**
 
 ```bash
-# Build the image locally
-make docker-build-sidecar
-
 docker run --rm \
   -e UPSTREAM_URL=https://api.openai.com \
   -e TOOL_ALLOWLIST=read_file,http_get \
   -e FAIL_CLOSED_TYPES=unauthorized_tool \
-  -p 8888:8888 \
-  stoplog-sidecar:latest
+  -p 127.0.0.1:8888:8888 \
+  ghcr.io/o7k7/stoplog:latest
+```
+
+**With Go**
+
+```bash
+go install github.com/o7k7/stoplog/cmd/stoplog@latest
+UPSTREAM_URL=https://api.openai.com stoplog
 ```
 
 **From source**
@@ -62,7 +76,7 @@ docker run --rm \
 git clone https://github.com/o7k7/stoplog
 cd stoplog
 make build
-UPSTREAM_URL=https://api.openai.com ./bin/sidecar
+UPSTREAM_URL=https://api.openai.com ./bin/stoplog
 ```
 
 **Point your agent at it**
@@ -188,10 +202,11 @@ This repo contains **Tier 1** only — the commodity checks every deployment nee
 ## Building
 
 ```bash
-make build          # ./bin/sidecar
+make build          # ./bin/stoplog
 make test           # go test ./...
 make lint           # gofmt + go vet
 make docker-build-sidecar
+make release-build VERSION=v0.1.0   # every release archive, into ./dist
 ```
 
 Requires Go 1.26+. No other dependencies.

@@ -10,11 +10,11 @@
 #
 # Usage:
 #   ./scripts/test-free-tier.sh              # builds sidecar if needed
-#   SIDECAR_BIN=./bin/sidecar ./scripts/test-free-tier.sh
+#   SIDECAR_BIN=./bin/stoplog ./scripts/test-free-tier.sh
 
 set -euo pipefail
 
-SIDECAR_BIN="${SIDECAR_BIN:-./bin/sidecar}"
+SIDECAR_BIN="${SIDECAR_BIN:-./bin/stoplog}"
 MOCK_PORT=19999
 SIDECAR_PORT=18888
 SIDECAR_LOG=/tmp/sl-sidecar-test.log
